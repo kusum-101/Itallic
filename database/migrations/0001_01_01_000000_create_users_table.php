@@ -11,14 +11,18 @@ return new class extends Migration
      */
     public function up(): void
     {
+        // Matches the users table the app actually uses (registered from the company sign-up form)
         Schema::create('users', function (Blueprint $table) {
-            $table->id();
+            $table->increments('id');
             $table->string('name');
-            $table->string('email')->unique();
-            $table->timestamp('email_verified_at')->nullable();
+            $table->string('mobile', 20);
+            $table->string('email')->unique('email');
+            $table->string('department');
+            $table->string('role');
+            $table->string('company_name');
             $table->string('password');
-            $table->rememberToken();
-            $table->timestamps();
+            $table->timestamp('created_at')->nullable()->useCurrent();
+            $table->timestamp('updated_at')->nullable()->useCurrent()->useCurrentOnUpdate();
         });
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {
