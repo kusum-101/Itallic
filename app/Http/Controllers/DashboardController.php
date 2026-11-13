@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Voucher;
 use App\Support\FinancialYear;
 use Carbon\Carbon;
+use Carbon\WeekDay;
 
 class DashboardController extends Controller
 {
@@ -36,6 +37,7 @@ class DashboardController extends Controller
         $financialYear = FinancialYear::code();
         $yearStart = FinancialYear::start();
         $yearEnd = FinancialYear::end();
+        
 
         // Balances are worked out on this day: today, or the year's last day for a past year
         $today = Carbon::today()->min($yearEnd);

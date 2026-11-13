@@ -144,12 +144,10 @@
         <button type="submit" form="accept-form" class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
           OK
         </button>
-        <form action="{{ route('incoming-purchases.reject', $entry->id) }}" method="POST" onsubmit="return confirm('Reject sale {{ $sale->voucher_no }}? It will not be saved in your books.')">
-          @csrf
-          <button type="submit" class="rounded-lg border border-input px-4 py-2 text-sm font-medium text-destructive-text transition-colors hover:bg-accent">
-            Reject
-          </button>
-        </form>
+        {{-- Asks for the reason first (voucher/reject-dialog) --}}
+        <button type="button" data-reject-url="{{ route('incoming-purchases.reject', $entry->id) }}" data-sale-no="{{ $sale->voucher_no }}" class="rounded-lg border border-input px-4 py-2 text-sm font-medium text-destructive-text transition-colors hover:bg-accent">
+          Reject
+        </button>
         <a href="{{ route('incoming-purchases') }}" class="rounded-lg border border-input px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent">
           List
         </a>
@@ -200,6 +198,13 @@
         </p>
       </div>
 
+      @if($entry->status == 'Rejected')
+      <div class="col-full">
+        <p class="text-xs text-muted-foreground">Reason</p>
+        <p class="mt-1 text-sm font-medium text-foreground">{{ $entry->reject_reason ?: '-' }}</p>
+      </div>
+      @endif
+
       <div class="col-full flex justify-center pt-2">
         <a href="{{ route('incoming-purchases') }}" class="rounded-lg border border-input px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent">
           List
@@ -208,6 +213,10 @@
 
     @endif
   </div>
+
+  @if($entry->status == 'Pending')
+    @include('voucher.reject-dialog')
+  @endif
 
 @endsection
 

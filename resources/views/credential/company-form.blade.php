@@ -1,6 +1,6 @@
 {{-- The company form, shared by Register Your Company (after sign-up), Add New Company and Alter Company.
      $title: the heading, $companyName: the name to start with,
-     $company: the company being edited (Alter Company only; then it saves with PUT and has no plan) --}}
+     $company: the company being edited (Alter Company only; then it saves with PUT) --}}
 @php
   $company = $company ?? null;
   $address = $company?->billingAddress;
@@ -77,22 +77,6 @@
       @enderror
     </div>
   @endforeach
-
-  <!-- Plan: only when adding a company -->
-  @if(!$company)
-  <div class="col-full">
-    <label for="plan" class="block text-sm font-medium text-foreground">Select Plan <span class="text-destructive-text">*</span></label>
-    <select id="plan" name="plan" required class="field-input mt-1.5">
-      <option value="" disabled @selected(!old('plan'))>-- Choose a Plan --</option>
-      <option value="free_trial" @selected(old('plan') == 'free_trial')>Free Trial (1 Year / Limited Access) - ₹0/-</option>
-      <option value="limited_1year" @selected(old('plan') == 'limited_1year')>Basic Plan - ₹399/-</option>
-      <option value="limited_2years" @selected(old('plan') == 'limited_2years')>Advanced Plan - ₹999/-</option>
-    </select>
-    @error('plan')
-      <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
-    @enderror
-  </div>
-  @endif
 
   <div class="form-card-foot col-full">
     <button type="submit" class="auth-button">{!! $company ? 'Save Changes' : 'Register &amp; Proceed' !!}</button>

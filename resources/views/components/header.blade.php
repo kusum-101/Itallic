@@ -16,6 +16,11 @@
       <i data-lucide="menu"></i>
     </button>
 
+    {{-- Big screens: open the sidebar fully / fold it to icons (it folds by itself once a page is picked in it) --}}
+    <button data-sidebar-toggle aria-controls="app-sidebar" class="head-icon" aria-label="Open / fold menu" title="Open / fold menu">
+      <i data-lucide="menu"></i>
+    </button>
+
     @if($currentCompany)
       <!-- Financial year menu: pick the year to work in (like Tally's "Change Period") -->
       <details class="head-menu relative">
@@ -120,7 +125,8 @@
           <p class="truncate text-xs text-muted-foreground">{{ $user->email ?? '' }}</p>
         </div>
         <a href="{{ route('profile') }}" class="head-menu-item"><i data-lucide="user"></i> Profile</a>
-        <a href="{{ route('company-setting') }}" class="head-menu-item"><i data-lucide="settings"></i> Company Setting</a>
+        <a href="{{ route('company-setting') }}" class="head-menu-item"><i data-lucide="building-2"></i> Company Setting</a>
+        <a href="{{ route('settings') }}" class="head-menu-item"><i data-lucide="settings"></i> Settings</a>
         @if($headerCompanies->count() >= 2)
           <a href="{{ route('select-company') }}" class="head-menu-item"><i data-lucide="repeat"></i> Switch Company</a>
         @endif

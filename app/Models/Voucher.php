@@ -46,6 +46,18 @@ class Voucher extends Model
         return $this->belongsTo(Ledger::class, 'cr_ledger_id');
     }
 
+    // Sales: the Sales Order this sale was made from (if any)
+    public function salesOrder()
+    {
+        return $this->belongsTo(SalesOrder::class);
+    }
+
+    // Sales: the state the sale is made to (decides CGST + SGST or IGST)
+    public function placeOfSupply()
+    {
+        return $this->belongsTo(State::class, 'place_of_supply_id');
+    }
+
     // The document proofs uploaded with this voucher
     public function documents()
     {

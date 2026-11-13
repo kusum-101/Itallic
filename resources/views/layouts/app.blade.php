@@ -43,14 +43,13 @@
           root.style.setProperty("--sidebar-accent-foreground", dark ? "oklch(0.95 " + p[1] * 0.12 + " " + p[0] + ")" : "oklch(0.40 " + p[1] * 0.62 + " " + p[0] + ")");
         }
 
-        if (localStorage.getItem("usermgmt-sidebar") === "collapsed") root.classList.add("sidebar-collapsed");
-      } catch (e) {}
+        if (localStorage.getItem("usermgmt-sidebar") === "collapsed") root.classList.add("sidebar-collapsed");      } catch (e) {}
     })();
   </script>
   <script type="module" crossorigin src="{{ asset('assets/main-KQ41WFZu.js') }}"></script>
   <link rel="stylesheet" href="{{ asset('assets/main-BDUTwv5H.css') }}">
   <!-- Our own small styles (e.g. form-grid for side-by-side form fields) -->
-  <link rel="stylesheet" href="{{ asset('css/custom.css') }}">
+  <link rel="stylesheet" href="{{ asset('css/custom.css') }}?v={{ filemtime(public_path('css/custom.css')) }}">
   @stack('head')
 </head>
 
@@ -179,6 +178,9 @@
         { label: "Add Item", href: "{{ route('items.create') }}" },
         { label: "Add Unit", href: "{{ route('units.create') }}" },
         { label: "Add Godown", href: "{{ route('godowns.create') }}" },
+        // In the header's profile menu, not the sidebar
+        { label: "Profile", href: "{{ route('profile') }}" },
+        { label: "Settings", href: "{{ route('settings') }}" },
         @foreach(\App\Http\Controllers\Voucher\VoucherController::TYPES + \App\Http\Controllers\Voucher\StockVoucherController::TYPES as $searchType => $searchVoucher)
         { label: "Add {{ $searchVoucher['label'] }}", href: "{{ route($searchType) }}" },
         @endforeach

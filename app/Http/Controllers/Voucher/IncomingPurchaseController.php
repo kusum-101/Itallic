@@ -95,9 +95,80 @@ class IncomingPurchaseController extends Controller
         if ($entry->status == 'Pending') {
             $choices = $this->choices($companyId);
             $entry->defaults = $this->defaults($entry, $choices);
+
+            // Saved as a Purchase (or about to be): the Purchase form, filled from the sale.
+            // ?details=1 (the "Change" link) keeps the page that can save it as another voucher type.
+            $type = $entry->purchase ? $entry->purchase->type : $entry->defaults['type'];
+
+            if ($type == 'purchase' && !request()->boolean('details')) {
+                return $this->purchaseForm($user, $entry, $choices);
+            }
         }
 
         return view('voucher.show-incoming-purchase', compact('user', 'entry', 'choices'));
+    }
+
+    /**
+     * A pending sale shown as the Purchase form (voucher/entry-voucher), filled with the sale and the
+     * accounts OK would use. Submit = OK, with whatever was changed on the form.
+     */
+    private function purchaseForm(User $user, InterCompanyEntry $entry, $choices)
+    {
+        $sale = $entry->sale;
+        $seller = $entry->fromCompany;
+        $booked = $entry->purchase;
+        $type = 'purchase';
+        $voucher = VoucherController::TYPES[$type];
+        $pick = $entry->defaults['by_type'][$type];
+
+        // The form's ledger lists, with the "new ledger" options OK can make. balance: shown under the dropdown
+        $list = function ($side) use ($choices, $type, $seller) {
+            $ledgers = $choices[$type][$side]['ledgers']->map(fn ($ledger) => (object) ['id' => $ledger->id, 'name' => $ledger->name, 'balance' => null]);
+
+            if ($choices[$type][$side]['purchase']) {
+                $ledgers->push((object) ['id' => self::NEW_PURCHASE, 'name' => '+ New ledger: Purchase', 'balance' => null]);
+            }
+
+            if ($choices[$type][$side]['supplier']) {
+                $ledgers->push((object) ['id' => self::NEW_SUPPLIER, 'name' => '+ New ledger: ' . $seller->company_name, 'balance' => null]);
+            }
+
+            return $ledgers;
+        };
+
+        $drLedgers = $list('dr');
+        $crLedgers = $list('cr');
+
+        // The number it gets on OK: the saved purchase's, else the next one in the sale's financial year
+        $financialYear = Voucher::financialYear($sale->date);
+        $nextNo = $booked ? $booked->voucher_no : VoucherController::voucherNumber($type, $financialYear,
+            Voucher::where('company_id', $entry->to_company_id)->where('type', $type)->where('financial_year', $financialYear)->max('serial') + 1);
+
+        $prefill = [
+            'dr'           => $pick['dr'],
+            'cr'           => $pick['cr'],
+            'amount'       => (float) $sale->amount,
+            'date'         => $sale->date,
+            'reference'    => $sale->reference,
+            'bill_no'      => $sale->voucher_no,
+            'quote_amount' => $sale->quote_amount,
+            'narration'    => $sale->narration,
+        ];
+
+        // Not a saved voucher on this form: the page is the Add form, sent to OK
+        $entryVoucher = null;
+
+        return view('voucher.entry-voucher', [
+            'user'      => $user,
+            'type'      => $type,
+            'voucher'   => $voucher,
+            'entry'     => $entryVoucher,
+            'drLedgers' => $drLedgers,
+            'crLedgers' => $crLedgers,
+            'nextNo'    => $nextNo,
+            'prefill'   => $prefill,
+            'incoming'  => $entry,
+        ]);
     }
 
     // Open one document of the seller's sale. Only the company the sale was sent to can open it.
@@ -157,11 +228,39 @@ class IncomingPurchaseController extends Controller
             'cr_ledger_id.different' => 'Debit and Credit Account can\'t be the same ledger.',
         ]);
 
+        // Sent from the Purchase form (View): the details as changed there, else the sale's own
+        $fromForm = $request->boolean('from_form');
+
+        if ($fromForm) {
+            $request->validate([
+                'date'         => 'required|date',
+                'reference'    => ['required', Rule::in(VoucherController::REFERENCES)],
+                'bill_no'      => 'nullable|string|max:100',
+                'quote_amount' => 'nullable|numeric|min:0|max:9999999999999.99',
+                'amount'       => 'required|numeric|min:0.01|max:9999999999999.99',
+                'narration'    => 'nullable|string|max:1000',
+                'documents'    => 'nullable|array|max:10',
+                'documents.*'  => 'file|mimes:jpg,jpeg,png,webp,pdf|max:2048',
+            ], [
+                'documents.max'     => 'You can attach up to 10 documents at a time.',
+                'documents.*.mimes' => 'Documents must be images (jpg, png, webp) or PDF.',
+                'documents.*.max'   => 'Each document must be 2 MB or smaller.',
+                'documents.*.file'  => 'A document could not be uploaded. Each one must be 2 MB or smaller.',
+            ]);
+
+            // A purchase saved earlier keeps its number, which has its financial year in it
+            if ($booked && Voucher::financialYear(\Illuminate\Support\Carbon::parse($request->date)) != $booked->financial_year) {
+                throw ValidationException::withMessages([
+                    'date' => 'The date must stay in financial year ' . $booked->financial_year . ' (' . $booked->voucher_no . ').',
+                ]);
+            }
+        }
+
         if ($booked && $booked->isVerified()) {
             return back()->with('error', $booked->voucher_no . ' is verified. Unverify it first, then OK the changed sale again.');
         }
 
-        $voucher = DB::transaction(function () use ($request, $companyId, $entry, $sale, $seller, $booked, $type) {
+        $voucher = DB::transaction(function () use ($request, $companyId, $entry, $sale, $seller, $booked, $type, $fromForm) {
             // A second OK of the same sale (double click, or another user at the same moment) waits
             // here until the first one is saved, then finds it already handled and saves nothing
             if (!$this->stillPending($entry)) {
@@ -184,12 +283,27 @@ class IncomingPurchaseController extends Controller
                 'narration'    => $sale->narration,
             ];
 
+            if ($fromForm) {
+                $quoteAmount = $request->filled('quote_amount') ? round($request->quote_amount, 2) : null;
+                $amount = round($request->amount, 2);
+
+                $data = array_merge($data, [
+                    'date'         => \Illuminate\Support\Carbon::parse($request->date),
+                    'reference'    => $request->reference,
+                    'bill_no'      => $request->bill_no,
+                    'quote_amount' => $quoteAmount,
+                    'amount'       => $amount,
+                    'due_amount'   => max(($quoteAmount ?? 0) - $amount, 0),
+                    'narration'    => $request->narration,
+                ]);
+            }
+
             if ($booked) {
                 $booked->update(array_merge($data, ['updated_by' => session('user_id')]));
                 $voucher = $booked;
             } else {
-                // Goes into the sale's financial year, whatever year is picked in the header
-                $financialYear = Voucher::financialYear($sale->date);
+                // Goes into the financial year of its date (the sale's), whatever year is picked in the header
+                $financialYear = Voucher::financialYear($data['date']);
                 $serial = Voucher::nextSerial($companyId, $type, $financialYear);
 
                 $voucher = Voucher::create(array_merge($data, [
@@ -204,8 +318,18 @@ class IncomingPurchaseController extends Controller
                 $this->copyDocuments($sale, $voucher);
             }
 
+            // Files added on the Purchase form
+            foreach ($request->file('documents', []) as $file) {
+                $voucher->documents()->create([
+                    'path'          => $file->store("vouchers/{$voucher->company_id}/{$voucher->id}", 'local'),
+                    'original_name' => $file->getClientOriginalName(),
+                    'size'          => $file->getSize(),
+                ]);
+            }
+
             $entry->update([
                 'status'              => 'Accepted',
+                'reject_reason'       => null,
                 'purchase_voucher_id' => $voucher->id,
                 'handled_by'          => session('user_id'),
                 'handled_at'          => now(),
@@ -241,8 +365,8 @@ class IncomingPurchaseController extends Controller
         return redirect()->route($type . '-register')->with('success', $message);
     }
 
-    // Reject: the sale is not saved here. The seller can see it was rejected; editing the sale sends it again.
-    public function reject($id)
+    // Reject: the sale is not saved here. The seller can see it was rejected and why; editing the sale sends it again.
+    public function reject(Request $request, $id)
     {
         if (!User::find(session('user_id'))) {
             return redirect()->route('login');
@@ -254,16 +378,29 @@ class IncomingPurchaseController extends Controller
             return $this->alreadyHandled($entry);
         }
 
+        $request->validate([
+            'reject_reason' => ['required', Rule::in(InterCompanyEntry::REJECT_REASONS)],
+            'reject_note'   => ['required_if:reject_reason,Other', 'nullable', 'string', 'max:255'],
+        ], [
+            'reject_reason.*'         => 'Please select why you are rejecting this sale.',
+            'reject_note.required_if' => 'Please write why you are rejecting this sale.',
+            'reject_note.max'         => 'The reason can be at most 255 characters.',
+        ]);
+
+        // Other: what they typed is the reason
+        $reason = $request->reject_reason == 'Other' ? trim($request->reject_note) : $request->reject_reason;
+
         // Same lock as OK: an OK and a Reject at the same moment can't both happen
-        $rejected = DB::transaction(function () use ($entry) {
+        $rejected = DB::transaction(function () use ($entry, $reason) {
             if (!$this->stillPending($entry)) {
                 return false;
             }
 
             $entry->update([
-                'status'     => 'Rejected',
-                'handled_by' => session('user_id'),
-                'handled_at' => now(),
+                'status'        => 'Rejected',
+                'reject_reason' => $reason,
+                'handled_by'    => session('user_id'),
+                'handled_at'    => now(),
             ]);
 
             return true;

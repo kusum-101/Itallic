@@ -42,7 +42,7 @@
       <select id="group_id" name="group_id" required class="mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
         <option value="">Select group</option>
         @foreach($groupOptions as $option)
-          <option value="{{ $option->id }}" data-party="{{ $option->isPartyGroup() ? 1 : 0 }}" @selected(old('group_id') == $option->id)>{{ $option->name }}</option>
+          <option value="{{ $option->id }}" data-party="{{ $option->isPartyGroup() ? 1 : 0 }}" @selected(old('group_id', request('group')) == $option->id)>{{ $option->name }}</option>
         @endforeach
       </select>
       @error('group_id')

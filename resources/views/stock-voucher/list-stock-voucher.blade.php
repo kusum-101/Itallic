@@ -11,11 +11,8 @@
         @include('components.back', ['url' => route('dashboardUser')])
         <h1 class="text-xl font-bold tracking-tight text-foreground">{{ $voucher['label'] }} Register</h1>
       </div>
-      <p class="mt-0.5 text-sm text-muted-foreground">FY {{ \App\Support\FinancialYear::label() }} &nbsp;|&nbsp; Total : {{ $vouchers->total() }} &nbsp;|&nbsp; Value : {{ number_format($totalValue, 2) }}</p>
+      <p class="mt-0.5 text-sm text-muted-foreground">FY {{ \App\Support\FinancialYear::label() }} &nbsp;|&nbsp; Total : {{ $vouchers->total() }}</p>
     </div>
-    <a href="{{ route($type) }}" class="flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
-      <i data-lucide="plus" class="size-4"></i> Add
-    </a>
   </div>
 
   <!-- Success / error message (e.g. after adding, editing or deleting a voucher) -->
@@ -31,8 +28,8 @@
   </div>
   @endif
 
-  <!-- Filters. form-grid (public/css/custom.css): 1 field per row on mobile, 2 on tablet, 4 on big screens -->
-  <form action="{{ route($type . '-register') }}" method="GET" class="form-grid mt-4 list-toolbar">
+  <!-- Filters: all in one row on big screens, then the buttons (filter-bar in public/css/custom.css) -->
+  <form action="{{ route($type . '-register') }}" method="GET" class="filter-bar mt-4 list-toolbar">
 
     <input
       type="text"
@@ -63,28 +60,26 @@
       @endforeach
     </select>
 
-    <input
-      type="date"
-      name="from"
-      value="{{ request('from') }}"
-      aria-label="From date"
-      title="From date"
-      class="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">
+    {{-- The label sits inside the box, so it is clear which date is which --}}
+    <label class="filter-date" title="Entries on or after this date">
+      <span>From</span>
+      <input type="date" name="from" value="{{ request('from') }}" aria-label="From date">
+    </label>
 
-    <input
-      type="date"
-      name="to"
-      value="{{ request('to') }}"
-      aria-label="To date"
-      title="To date"
-      class="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">
+    <label class="filter-date" title="Entries up to this date">
+      <span>To</span>
+      <input type="date" name="to" value="{{ request('to') }}" aria-label="To date">
+    </label>
 
-    <div class="col-full flex flex-wrap items-center gap-2">
+    <div class="filter-buttons">
       <button type="submit" class="h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
         Search
       </button>
       <a href="{{ route($type . '-register') }}" class="flex h-10 items-center rounded-lg border border-input px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent">
         Reset
+      </a>
+      <a href="{{ route($type) }}" class="flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+        <i data-lucide="plus" class="size-4"></i> Add
       </a>
       {{-- Downloads every row of every voucher that matches the filters above (all pages) --}}
       <a href="{{ route($type . '-register.export', request()->except('page')) }}" class="flex h-10 items-center gap-1.5 rounded-lg border border-input px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent">
@@ -131,7 +126,8 @@
           {{-- Each item with its quantity on its own line, e.g. "Italian Marble: 2 Box 6 Pcs"
                (narration-box keeps the line breaks and scrolls when the list is long) --}}
           <td class="px-4 py-3 text-foreground">
-            <div class="narration-box rounded-lg bg-muted px-3 py-2">{{ $row->lines->map(fn ($line) => $line->item->name . ': ' . $line->item->unit->formatQuantity($line->quantity()))->implode("\n") }}</div>
+            <div class="narration-box rounded-lg bg-muted px-3 py-2">{{ $row->lines->map(fn ($line) => $line->item->name . ': ' . $line->item->unit->formatQuantity($line->quantity())
+                . ($line->excess_quantity > 0 ? ' (Excess: ' . $line->item->unit->formatQuantity($line->excess_quantity) . ')' : ''))->implode("\n") }}</div>
           </td>
 
           <td class="whitespace-nowrap px-4 py-3 text-end text-foreground">{{ number_format($row->lines->sum('value'), 2) }}</td>

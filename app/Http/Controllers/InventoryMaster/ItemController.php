@@ -178,6 +178,15 @@ class ItemController extends Controller
             return redirect()->route('items.index')->with('error', 'This item is used in inventory vouchers, so it can\'t be deleted.');
         }
 
+        // Same for an item that is in a quotation or a sales order
+        if ($item->quotationLines()->exists()) {
+            return redirect()->route('items.index')->with('error', 'This item is used in quotations, so it can\'t be deleted.');
+        }
+
+        if ($item->salesOrderLines()->exists()) {
+            return redirect()->route('items.index')->with('error', 'This item is used in sales orders, so it can\'t be deleted.');
+        }
+
         $item->delete();
 
         return redirect()->route('items.index')->with('success', 'Item deleted successfully.');

@@ -13,9 +13,14 @@ use App\Http\Controllers\PageController;
 use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LocationController;
+use App\Http\Controllers\TermController;
 use App\Http\Controllers\Voucher\IncomingPurchaseController;
+use App\Http\Controllers\Voucher\PurchaseOrderController;
+use App\Http\Controllers\Voucher\QuotationController;
+use App\Http\Controllers\Voucher\SalesOrderController;
 use App\Http\Controllers\Voucher\StockVoucherController;
 use App\Http\Controllers\Voucher\VoucherController;
+use App\Http\Controllers\Voucher\WorkOrderController;
 
 
 
@@ -90,7 +95,7 @@ Route::redirect('/copy-allocation-details', '/items/create#copy_from')->name('co
 //vouchers
 // The same set of routes for each type in VoucherController::TYPES (account vouchers:
 // /journal + /journal-register, /sales + /sales-register, /purchase, /receipt, /payment, /contra)
-// and StockVoucherController::TYPES (inventory vouchers: /material-inward + /material-inward-register).
+// and StockVoucherController::TYPES (inventory vouchers: /material-inward, /material-outward + their -register).
 // defaults('type', ...) tells the controller which voucher type the page is for.
 foreach ([VoucherController::class, StockVoucherController::class] as $controller) {
     foreach (array_keys($controller::TYPES) as $type) {
@@ -117,6 +122,35 @@ Route::post('/incoming-purchases/{id}/accept', [IncomingPurchaseController::clas
 Route::post('/incoming-purchases/{id}/reject', [IncomingPurchaseController::class, 'reject'])->whereNumber('id')->name('incoming-purchases.reject');
 Route::post('/incoming-purchases/{id}/dismiss', [IncomingPurchaseController::class, 'dismiss'])->whereNumber('id')->name('incoming-purchases.dismiss');
 
+// Terms & Conditions master (the terms a quotation can carry)
+// terms.index, terms.create, terms.store, terms.edit, terms.update, terms.destroy
+// Export comes before the resource, otherwise /terms/export would be taken as /terms/{id}
+Route::get('/terms/export', [TermController::class, 'export'])->name('terms.export');
+// The terms as a JSON list, for the Quotation / Sales Order form's Terms & Condition box
+Route::get('/terms/options', [TermController::class, 'options'])->name('terms.options');
+Route::resource('terms', TermController::class)->except('show')->parameters(['terms' => 'id']);
+
+// Quotations: quotations.index (list), .create, .store, .show (print view), .edit, .update, .destroy
+Route::resource('quotations', QuotationController::class)->parameters(['quotations' => 'id']);
+// A quotation's Before Completion Document (kept on the private disk, so it is opened through the controller)
+Route::get('/quotation-document/{id}', [QuotationController::class, 'document'])->whereNumber('id')->name('quotation-document');
+// Old link (before quotations were saved): the Add page
+Route::redirect('/quotation', '/quotations/create')->name('quotation');
+
+// Sales Orders: sales-orders.index, .create (?quotation={id} starts from a quotation), .store, .show, .edit, .update, .destroy
+Route::resource('sales-orders', SalesOrderController::class)->parameters(['sales-orders' => 'id']);
+Route::get('/sales-order-document/{id}', [SalesOrderController::class, 'document'])->whereNumber('id')->name('sales-order-document');
+
+// Purchase Orders (material, to a supplier): purchase-orders.index, .create, .store, .show, .edit, .update, .destroy
+Route::resource('purchase-orders', PurchaseOrderController::class)->parameters(['purchase-orders' => 'id']);
+Route::get('/purchase-order-document/{id}', [PurchaseOrderController::class, 'document'])->whereNumber('id')->name('purchase-order-document');
+// Old link (the placeholder page): the list
+Route::redirect('/purchase-order', '/purchase-orders')->name('purchase-order');
+
+// Work Orders (services, to a vendor): work-orders.index, .create, .store, .show, .edit, .update, .destroy
+Route::resource('work-orders', WorkOrderController::class)->parameters(['work-orders' => 'id']);
+Route::get('/work-order-document/{id}', [WorkOrderController::class, 'document'])->whereNumber('id')->name('work-order-document');
+
 // A voucher's document proof (kept on the private disk, so it is opened through the controller)
 Route::get('/voucher-document/{id}', [VoucherController::class, 'document'])->whereNumber('id')->name('voucher-document');
 
@@ -125,6 +159,12 @@ Route::get('/districts/{stateId}', [LocationController::class, 'districts'])->wh
 Route::get('/cities/{districtId}', [LocationController::class, 'cities'])->whereNumber('districtId')->name('cities');
 
 
+// Material Inward form: the picked party's Purchase Orders that still have material to come (JSON, for the PO dropdown)
+Route::get('/material-inward/pending-pos', [StockVoucherController::class, 'pendingPos'])->name('material-inward.pending-pos');
+
+// Physical Stock: each godown's stock (Opening + Inward - Outward) and a box for the counted quantity (not saved yet)
+Route::get('/physical-stock', [StockVoucherController::class, 'physicalStock'])->name('physical-stock');
+
 // sidebar & header pages (placeholder until each page is built)
 foreach ([
     // masters
@@ -132,8 +172,8 @@ foreach ([
     'users', 'department', 'position',
     // vouchers
     'credit-note-register', 'cheque-register',
-    'material-outward', 'godown-transfer', 'physical-stock',
-    'purchase-order', 'rate-card', 'quotation',
+    'godown-transfer',
+    'rate-card',
     // reports
     'day-book', 'balance-sheet', 'group-report', 'profit-loss', 'ledger-summary',
     'stock-summary', 'all-vouchers', 'gst-sale', 'payment-due', 'leave-summary',

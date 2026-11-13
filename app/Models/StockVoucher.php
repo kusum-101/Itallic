@@ -25,6 +25,18 @@ class StockVoucher extends Model
         return $this->belongsTo(Ledger::class, 'ledger_id');
     }
 
+    // The Purchase Order this inward is against (can be null)
+    public function purchaseOrder()
+    {
+        return $this->belongsTo(PurchaseOrder::class);
+    }
+
+    // The Sales Order this outward is against (can be null)
+    public function salesOrder()
+    {
+        return $this->belongsTo(SalesOrder::class);
+    }
+
     // One row per item: item, godown, quantity, rate, value
     public function lines()
     {

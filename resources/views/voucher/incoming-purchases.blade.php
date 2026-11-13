@@ -80,7 +80,7 @@
           {{-- What OK saves. To save it as another voucher type or with other accounts, use View --}}
           <td class="px-4 py-3 text-foreground">
             <div class="min-w-48">{{ $row->save_as }}</div>
-            <a href="{{ route('incoming-purchases.show', $row->id) }}" class="text-xs text-primary-text underline">Change</a>
+            <a href="{{ route('incoming-purchases.show', ['id' => $row->id, 'details' => 1]) }}" class="text-xs text-primary-text underline">Change</a>
           </td>
 
           <td class="px-4 py-3">
@@ -99,12 +99,10 @@
                   OK
                 </button>
               </form>
-              <form action="{{ route('incoming-purchases.reject', $row->id) }}" method="POST" onsubmit="return confirm('Reject sale {{ $row->sale->voucher_no }}? It will not be saved as a purchase.')">
-                @csrf
-                <button type="submit" class="h-10 rounded-lg border border-input px-4 text-sm font-medium text-destructive-text transition-colors hover:bg-accent">
-                  Reject
-                </button>
-              </form>
+              {{-- Asks for the reason first (voucher/reject-dialog) --}}
+              <button type="button" data-reject-url="{{ route('incoming-purchases.reject', $row->id) }}" data-sale-no="{{ $row->sale->voucher_no }}" class="h-10 rounded-lg border border-input px-4 text-sm font-medium text-destructive-text transition-colors hover:bg-accent">
+                Reject
+              </button>
             </div>
           </td>
         </tr>
@@ -180,6 +178,7 @@
           <th class="px-4 py-3 text-start font-semibold">From Company</th>
           <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">Sale No</th>
           <th class="px-4 py-3 text-end font-semibold">Amount</th>
+          <th class="px-4 py-3 text-start font-semibold">Reason</th>
           <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">Rejected By</th>
         </tr>
       </thead>
@@ -192,6 +191,7 @@
             <a href="{{ route('incoming-purchases.show', $row->id) }}" class="text-primary-text">{{ $row->sale_no }}</a>
           </td>
           <td class="whitespace-nowrap px-4 py-3 text-end text-foreground">{{ number_format($row->sale->amount, 2) }}</td>
+          <td class="px-4 py-3 text-foreground">{{ $row->reject_reason ?: '-' }}</td>
           <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">
             {{ $row->handler->name ?? '-' }}{{ $row->handled_at ? ', ' . $row->handled_at->format('d-m-Y h:i A') : '' }}
           </td>
@@ -200,6 +200,10 @@
       </tbody>
     </table>
   </div>
+  @endif
+
+  @if($pending->isNotEmpty())
+    @include('voucher.reject-dialog')
   @endif
 
 @endsection

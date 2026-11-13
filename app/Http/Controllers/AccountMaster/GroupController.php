@@ -60,43 +60,83 @@ class GroupController extends Controller
 
         $companyId = session('company_id');
 
-        // With the number of ledgers in each group (adds ledgers_count)
-        $groups = Group::where('company_id', $companyId)->withCount('ledgers')->orderBy('name')->get();
+        // Every group with its own ledgers (by name, like Tally)
+        $groups = Group::where('company_id', $companyId)
+            ->with(['ledgers' => fn ($query) => $query->orderBy('name')])
+            ->orderBy('name')
+            ->get();
 
         // Balance Sheet groups come first, then Profit & Loss ones: Tally's order
-        $natureOrder = ['Liabilities' => 1, 'Assets' => 2, 'Income' => 3, 'Expenses' => 4];
+        $natures = ['Liabilities' => 'Balance Sheet', 'Assets' => 'Balance Sheet', 'Income' => 'Profit & Loss', 'Expenses' => 'Profit & Loss'];
 
-        $topGroups = $groups->whereNull('parent_id')
-            ->sortBy(fn ($group) => [$natureOrder[$group->nature] ?? 9, $group->name])
-            ->values();
+        // One section per nature: its rows (groups and ledgers, as a flat list in tree order) and its total
+        $sections = [];
 
-        // The tree as one flat list of rows, each with its depth (0 = top-level), in display order
-        $rows = [];
+        foreach ($natures as $nature => $report) {
+            $rows = [];
+            $total = 0;
 
-        foreach ($topGroups as $group) {
-            $this->addChartRows($rows, $group, $groups, 0);
+            foreach ($groups->whereNull('parent_id')->where('nature', $nature) as $group) {
+                $total += $this->addChartRows($rows, $group, $groups, 0);
+            }
+
+            if ($rows) {
+                $sections[] = compact('nature', 'report', 'rows', 'total');
+            }
         }
 
-        $totalLedgers = $groups->sum('ledgers_count');
+        $totalGroups = $groups->count();
+        $totalLedgers = $groups->sum(fn ($group) => $group->ledgers->count());
 
-        return view('account-master.group.chart-of-accounts', compact('user', 'rows', 'totalLedgers'));
+        // Opening balances of all ledgers: Dr and Cr should be equal, like in Tally
+        $allLedgers = $groups->flatMap->ledgers;
+        $totalDr = $allLedgers->where('opening_type', 'Dr')->sum('opening_balance');
+        $totalCr = $allLedgers->where('opening_type', 'Cr')->sum('opening_balance');
+
+        return view('account-master.group.chart-of-accounts', compact('user', 'sections', 'totalGroups', 'totalLedgers', 'totalDr', 'totalCr'));
     }
 
-    // Add a group and, under it, all its sub-groups (at any depth) to the rows of the Chart of Accounts
+    /**
+     * Add a group to the rows of the Chart of Accounts, then its sub-groups (at any depth),
+     * then its own ledgers. Returns the group's opening balance: Dr as plus, Cr as minus,
+     * its sub-groups' included.
+     */
     private function addChartRows(&$rows, $group, $groups, $depth)
     {
         $children = $groups->where('parent_id', $group->id)->values();
 
+        // The group's row first; its total is filled in once the rows under it are added
+        $index = count($rows);
         $rows[] = [
+            'kind'     => 'group',
             'group'    => $group,
-            'parent'   => $groups->firstWhere('id', $group->parent_id),
             'depth'    => $depth,
-            'children' => $children->count(),
+            'children' => $children->count() + $group->ledgers->count(),
+            'total'    => 0,
         ];
 
+        $total = 0;
+
         foreach ($children as $child) {
-            $this->addChartRows($rows, $child, $groups, $depth + 1);
+            $total += $this->addChartRows($rows, $child, $groups, $depth + 1);
         }
+
+        foreach ($group->ledgers as $ledger) {
+            $amount = $ledger->opening_type == 'Cr' ? -$ledger->opening_balance : $ledger->opening_balance;
+            $total += $amount;
+
+            $rows[] = [
+                'kind'   => 'ledger',
+                'ledger' => $ledger,
+                'group'  => $group,
+                'depth'  => $depth + 1,
+                'total'  => $amount,
+            ];
+        }
+
+        $rows[$index]['total'] = $total;
+
+        return $total;
     }
 
     // Add Group page: the form to create a new (custom) group

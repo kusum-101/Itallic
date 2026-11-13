@@ -7,7 +7,10 @@ use App\Models\Godown;
 use App\Models\Group;
 use App\Models\Item;
 use App\Models\Ledger;
+use App\Models\PurchaseOrder;
+use App\Models\SalesOrder;
 use App\Models\StockVoucher;
+use App\Models\StockVoucherLine;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Support\FinancialYear;
@@ -31,11 +34,22 @@ class StockVoucherController extends Controller
      * /type-register, ...) are made from this list in routes/web.php.
      */
     public const TYPES = [
-        'material-inward' => ['label' => 'Material Inward', 'prefix' => 'MIN', 'party' => ['Sundry Creditors', 'Sundry Debtors'], 'direction' => 'in'],
+        'material-inward'  => ['label' => 'Material Inward', 'prefix' => 'MIN', 'party' => ['Sundry Creditors', 'Cash-in-Hand'], 'direction' => 'in'],
+        // Form: stock-voucher/material-outward (can be made against a Sales Order)
+        'material-outward' => ['label' => 'Material Outward', 'prefix' => 'MOUT', 'party' => ['Sundry Debtors'], 'direction' => 'out'],
     ];
+
+    // Sales Orders a Material Outward can be made against (Completed / Cancelled: nothing more to send)
+    private const OPEN_SO_STATUSES = ['Open', 'In Progress'];
 
     // Rows shown on one page of the register
     private const PER_PAGE = 50;
+
+    /**
+     * Purchase Orders a Material Inward can be made against: sent to the supplier, and not all of
+     * their material has come yet. (Draft: not sent yet; Received / Cancelled: nothing more to come.)
+     */
+    private const OPEN_PO_STATUSES = ['Sent to Supplier', 'Partially Received'];
 
     // Register page: all vouchers of this type for the current company, with filters
     public function index(Request $request)
@@ -52,18 +66,13 @@ class StockVoucherController extends Controller
 
         $query = $this->filteredVouchers($request, $type, $companyId);
 
-        // Total value of every voucher that matches the filters (not just this page)
-        $totalValue = DB::table('stock_voucher_lines')
-            ->whereIn('stock_voucher_id', (clone $query)->select('stock_vouchers.id'))
-            ->sum('value');
-
         $vouchers = $query->paginate(self::PER_PAGE)->withQueryString();
 
         // Filter dropdowns
         $partyOptions = $this->parties($companyId, $voucher);
         $itemOptions = Item::where('company_id', $companyId)->orderBy('name')->get(['id', 'name']);
 
-        return view('stock-voucher.list-stock-voucher', compact('user', 'type', 'voucher', 'vouchers', 'totalValue', 'partyOptions', 'itemOptions'));
+        return view('stock-voucher.list-stock-voucher', compact('user', 'type', 'voucher', 'vouchers', 'partyOptions', 'itemOptions'));
     }
 
     // Export to Excel: every row of every voucher that matches the register's filters, as a .csv file
@@ -81,8 +90,8 @@ class StockVoucherController extends Controller
         return response()->streamDownload(function () use ($vouchers, $voucher) {
             $handle = fopen('php://output', 'w');
             fputcsv($handle, [
-                $voucher['label'] . ' No', 'Date', 'Party', 'Challan / Bill No', 'Item', 'Godown',
-                'Quantity', 'Unit', 'Rate', 'Value', 'Narration', 'Status', 'Created By',
+                $voucher['label'] . ' No', 'Date', 'Party', $voucher['direction'] == 'in' ? 'PO No' : 'SO No', 'Challan / Bill No', 'Vehicle No', 'Item', 'Specification', 'Remark', 'Godown',
+                'Quantity', 'Excess (over PO)', 'Unit', 'Rate', 'Value', 'Narration', 'Status', 'Created By',
             ]);
 
             // One line in the file for each item row of each voucher
@@ -92,10 +101,15 @@ class StockVoucherController extends Controller
                         $entry->voucher_no,
                         $entry->date->format('d-m-Y'),
                         $entry->party->name ?? '-',
+                        $entry->purchaseOrder->purchase_order_no ?? $entry->salesOrder->order_no ?? '',
                         $entry->reference_no,
+                        $entry->vehicle_no,
                         $line->item->name,
+                        $line->specification,
+                        $line->remark,
                         $line->godown->name,
                         (float) $line->quantity(),
+                        (float) $line->excess_quantity,
                         $line->item->unit->quantityUnit()->symbol,
                         $line->rate,
                         $line->value,
@@ -129,10 +143,267 @@ class StockVoucherController extends Controller
         // The number this voucher will get, shown in the No box
         $nextNo = $this->nextNumber(session('company_id'), $type);
 
+        if ($voucher['direction'] == 'out') {
+            return $this->outwardForm($user, $type, $voucher, null, $lines, $nextNo);
+        }
+
+        // Back with an error: the PO that was picked
+        $selectedPurchaseOrder = $this->selectedPurchaseOrder(session('company_id'), null);
+
         return view('stock-voucher.stock-voucher', array_merge(
-            compact('user', 'type', 'voucher', 'entry', 'lines', 'nextNo'),
+            compact('user', 'type', 'voucher', 'entry', 'lines', 'nextNo', 'selectedPurchaseOrder'),
             $this->formOptions(session('company_id'), $voucher)
         ));
+    }
+
+    /**
+     * The Material Outward form (stock-voucher/material-outward), Add ($entry null) or Edit page.
+     *   $stock       : what each godown has of each item now. Edit page: this voucher's own rows are
+     *                  added back (they are taken out again when it is saved).
+     *   $salesOrders : open Sales Orders with what is left to send of each line (openSalesOrders)
+     */
+    private function outwardForm($user, $type, $voucher, ?StockVoucher $entry, array $lines, $nextNo = null)
+    {
+        $companyId = session('company_id');
+
+        $stock = $this->stockByGodown($companyId, $entry);
+        $salesOrders = array_values($this->openSalesOrders($companyId, $entry));
+
+        return view('stock-voucher.material-outward', array_merge(
+            compact('user', 'type', 'voucher', 'entry', 'lines', 'nextNo', 'stock', 'salesOrders'),
+            $this->formOptions($companyId, $voucher)
+        ));
+    }
+
+    /**
+     * Sales Orders a Material Outward can be made against, keyed by id:
+     *   ['id', 'no', 'date', 'party_id', 'party', 'lines' => [['line_id', 'item_id', 'name', 'ordered', 'pending', 'unit', 'rate']]]
+     * Open / In Progress orders of this and earlier financial years, with Goods lines (an item of the
+     * Items master). Pending = line qty - the quantity_out of every outward row of that line; a line with
+     * nothing left is left out, and an order with no line left too.
+     * $except: the voucher being edited. Its own rows are not counted as sent, and its order is listed
+     * whatever its status.
+     */
+    private function openSalesOrders($companyId, ?StockVoucher $except = null)
+    {
+        $keepId = $except?->sales_order_id;
+
+        $orders = SalesOrder::where('company_id', $companyId)
+            ->where(function ($query) use ($keepId) {
+                $query->whereIn('status', self::OPEN_SO_STATUSES)
+                    ->whereDate('order_date', '<=', FinancialYear::end()->format('Y-m-d'));
+
+                if ($keepId) {
+                    $query->orWhere('id', $keepId);
+                }
+            })
+            ->with(['client', 'lines' => fn ($query) => $query->where('line_type', 'inventory')->whereNotNull('item_id')])
+            ->orderBy('order_date')
+            ->orderBy('id')
+            ->get();
+
+        // What has gone out for each line so far
+        $sent = StockVoucherLine::whereIn('sales_order_line_id', $orders->pluck('lines')->flatten()->pluck('id'))
+            ->when($except, fn ($query) => $query->where('stock_voucher_id', '!=', $except->id))
+            ->groupBy('sales_order_line_id')
+            ->selectRaw('sales_order_line_id, SUM(quantity_out) as quantity')
+            ->pluck('quantity', 'sales_order_line_id');
+
+        $result = [];
+
+        foreach ($orders as $order) {
+            $lines = [];
+
+            foreach ($order->lines as $line) {
+                $pending = round($line->qty - ($sent[$line->id] ?? 0), 4);
+
+                if ($pending <= 0) {
+                    continue;
+                }
+
+                $lines[] = [
+                    'line_id'       => $line->id,
+                    'item_id'       => $line->item_id,
+                    'name'          => $line->name,
+                    'specification' => $line->specification,
+                    'ordered' => (float) $line->qty,
+                    'pending' => (float) $pending,
+                    'unit'    => $line->unit_name,
+                    'rate'    => (float) $line->rate,
+                ];
+            }
+
+            if ($lines) {
+                $result[$order->id] = [
+                    'id'       => $order->id,
+                    'no'       => $order->order_no,
+                    'date'     => $order->order_date->format('d-m-Y'),
+                    'party_id' => $order->client_ledger_id,
+                    'party'    => $order->client->name ?? '-',
+                    'lines'    => $lines,
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * The Sales Order picked on a Material Outward, checked: one of the open orders above, of the
+     * picked party. Returns its pending lines keyed by line id (for lineRows), or [] without an order.
+     */
+    private function salesOrderLines(Request $request, $companyId, ?StockVoucher $entry)
+    {
+        if (!$request->sales_order_id) {
+            return [];
+        }
+
+        $order = $this->openSalesOrders($companyId, $entry)[$request->sales_order_id] ?? null;
+
+        if (!$order) {
+            throw ValidationException::withMessages(['sales_order_id' => 'This sales order is not open, or nothing of it is left to send.']);
+        }
+
+        if ($order['party_id'] != $request->ledger_id) {
+            throw ValidationException::withMessages(['ledger_id' => 'The party must be the sales order\'s party (' . $order['party'] . ').']);
+        }
+
+        return collect($order['lines'])->keyBy('line_id')->all();
+    }
+
+    /**
+     * Material Outward: no godown can send more of an item than it has. Rows of the same item and
+     * godown are added up. $entry (Edit page): its own saved rows don't count against the stock.
+     */
+    private function checkStock($companyId, array $rows, ?StockVoucher $entry)
+    {
+        $stock = $this->stockByGodown($companyId, $entry);
+        $items = Item::where('company_id', $companyId)->with('unit.firstUnit', 'unit.secondUnit')->get()->keyBy('id');
+        $godowns = Godown::where('company_id', $companyId)->pluck('name', 'id');
+
+        $wanted = [];
+        foreach ($rows as $row) {
+            $key = $row['item_id'] . '-' . $row['godown_id'];
+            $wanted[$key] = ($wanted[$key] ?? 0) + $row['quantity_out'];
+        }
+
+        foreach ($wanted as $key => $quantity) {
+            [$itemId, $godownId] = explode('-', $key);
+            $available = $stock[$itemId][$godownId] ?? 0;
+
+            if ($quantity > $available + 0.00001) {
+                $item = $items[$itemId];
+                throw ValidationException::withMessages([
+                    'lines' => $godowns[$godownId] . ' has only ' . $item->unit->formatQuantity(max($available, 0)) . ' of ' . $item->name
+                        . ', but ' . $item->unit->formatQuantity($quantity) . ' is going out.',
+                ]);
+            }
+        }
+    }
+
+
+    /**
+     * Current stock of every item in every godown: [item_id => [godown_id => quantity]].
+     * Quantity = opening stock + everything that came in - everything that went out (all dates,
+     * every inventory voucher), in the unit quantities are counted in (Pcs for "Box of 12 Pcs").
+     * $except: a voucher whose own rows are left out (the one being edited).
+     */
+    private function stockByGodown($companyId, ?StockVoucher $except = null)
+    {
+        $stock = [];
+
+        foreach ($this->stockMovements($companyId) as $key => $row) {
+            [$itemId, $godownId] = explode('-', $key);
+            $stock[$itemId][$godownId] = $row['closing'];
+        }
+
+        if ($except) {
+            foreach ($except->lines()->get() as $line) {
+                $stock[$line->item_id][$line->godown_id] = round(
+                    ($stock[$line->item_id][$line->godown_id] ?? 0) - $line->quantity_in + $line->quantity_out, 4
+                );
+            }
+        }
+
+        return $stock;
+    }
+
+    /**
+     * Every item / godown pair that has stock or a movement, keyed "item_id-godown_id":
+     * ['opening' => ..., 'in' => ..., 'out' => ..., 'closing' => opening + in - out].
+     * In / out are every inventory voucher row (all dates), in the unit quantities are counted in.
+     */
+    private function stockMovements($companyId)
+    {
+        $itemIds = Item::where('company_id', $companyId)->pluck('id');
+        $rows = [];
+
+        $openings = DB::table('item_openings')->whereIn('item_id', $itemIds)
+            ->groupBy('item_id', 'godown_id')
+            ->selectRaw('item_id, godown_id, SUM(quantity) as quantity')
+            ->get();
+
+        foreach ($openings as $row) {
+            $rows[$row->item_id . '-' . $row->godown_id] = ['opening' => (float) $row->quantity, 'in' => 0.0, 'out' => 0.0];
+        }
+
+        $moved = DB::table('stock_voucher_lines')->whereIn('item_id', $itemIds)
+            ->groupBy('item_id', 'godown_id')
+            ->selectRaw('item_id, godown_id, SUM(quantity_in) as quantity_in, SUM(quantity_out) as quantity_out')
+            ->get();
+
+        foreach ($moved as $row) {
+            $key = $row->item_id . '-' . $row->godown_id;
+            $rows[$key] = ($rows[$key] ?? ['opening' => 0.0]) + ['in' => 0.0, 'out' => 0.0];
+            $rows[$key]['in'] = (float) $row->quantity_in;
+            $rows[$key]['out'] = (float) $row->quantity_out;
+        }
+
+        foreach ($rows as $key => $row) {
+            $rows[$key]['closing'] = round($row['opening'] + $row['in'] - $row['out'], 4);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Physical Stock: what the books say each godown has of each item (Opening + In - Out),
+     * with a box per row to type what was really counted; the difference shows on screen.
+     * FRONTEND ONLY for now: the counts are not saved.
+     */
+    public function physicalStock()
+    {
+        $user = User::find(session('user_id'));
+
+        if (!$user) {
+            return redirect()->route('login');
+        }
+
+        $companyId = session('company_id');
+
+        $items = Item::where('company_id', $companyId)->with('unit.firstUnit', 'unit.secondUnit', 'stockGroup')->get()->keyBy('id');
+        $godowns = Godown::where('company_id', $companyId)->orderByDesc('is_primary')->orderBy('name')->get();
+        $godownNames = $godowns->pluck('name', 'id');
+
+        // One row per item / godown, sorted by item then godown
+        $rows = collect($this->stockMovements($companyId))
+            ->map(function ($row, $key) use ($items, $godownNames) {
+                [$itemId, $godownId] = explode('-', $key);
+                $item = $items[$itemId];
+
+                return $row + [
+                    'item'     => $item,
+                    'godown_id'=> (int) $godownId,
+                    'godown'   => $godownNames[$godownId] ?? '-',
+                    'group'    => $item->stockGroup->name ?? 'Primary',
+                ];
+            })
+            ->sortBy(fn ($row) => [mb_strtolower($row['item']->name), mb_strtolower($row['godown'])])
+            ->values();
+
+        $groups = $rows->pluck('group')->unique()->sort()->values();
+
+        return view('stock-voucher.physical-stock', compact('user', 'rows', 'godowns', 'groups'));
     }
 
     // Save the new voucher
@@ -143,7 +414,14 @@ class StockVoucherController extends Controller
         $voucher = self::TYPES[$type];
 
         $data = $this->voucherData($request, $companyId, $voucher);
-        $lines = $this->lineRows($request, $companyId, $voucher);
+        $poLines = $voucher['direction'] == 'in' ? $this->purchaseOrderLines($request, $companyId, null) : [];
+        $soLines = $voucher['direction'] == 'out' ? $this->salesOrderLines($request, $companyId, null) : [];
+        $lines = $this->lineRows($request, $companyId, $voucher, $poLines, $soLines);
+
+        if ($voucher['direction'] == 'out') {
+            $this->checkStock($companyId, $lines, null);
+        }
+
         $financialYear = Voucher::financialYear(Carbon::parse($request->date));
 
         // A new voucher goes into the financial year picked in the header
@@ -177,6 +455,10 @@ class StockVoucherController extends Controller
 
             $entry->lines()->createMany($lines);
 
+            // Its PO becomes Partially Received / Received; its Sales Order In Progress / Completed
+            $this->refreshPurchaseOrderStatus($entry->purchase_order_id);
+            $this->refreshSalesOrderStatus($entry->sales_order_id);
+
             return $entry;
         });
 
@@ -196,7 +478,7 @@ class StockVoucherController extends Controller
         $type = $this->type();
         $voucher = self::TYPES[$type];
 
-        $entry = $this->findVoucher($id)->load('party', 'lines.item.unit.firstUnit', 'lines.item.unit.secondUnit', 'lines.godown', 'creator', 'verifier');
+        $entry = $this->findVoucher($id)->load('party', 'purchaseOrder', 'salesOrder', 'lines.item.unit.firstUnit', 'lines.item.unit.secondUnit', 'lines.godown', 'creator', 'verifier');
 
         return view('stock-voucher.show-stock-voucher', compact('user', 'type', 'voucher', 'entry'));
     }
@@ -222,15 +504,25 @@ class StockVoucherController extends Controller
         // Saved rows for the form. (float) drops the extra zeros: 10.0000 -> 10
         $lines = $entry->lines->map(function ($line) {
             return [
-                'item_id'   => $line->item_id,
-                'godown_id' => $line->godown_id,
-                'quantity'  => (float) $line->quantity(),
-                'rate'      => (float) $line->rate,
+                'item_id'                => $line->item_id,
+                'specification'          => $line->specification,
+                'remark'                 => $line->remark,
+                'purchase_order_line_id' => $line->purchase_order_line_id,
+                'sales_order_line_id'    => $line->sales_order_line_id,
+                'godown_id'              => $line->godown_id,
+                'quantity'               => (float) $line->quantity(),
+                'rate'                   => (float) $line->rate,
             ];
         })->all();
 
+        if ($voucher['direction'] == 'out') {
+            return $this->outwardForm($user, $type, $voucher, $entry, $lines);
+        }
+
+        $selectedPurchaseOrder = $this->selectedPurchaseOrder(session('company_id'), $entry);
+
         return view('stock-voucher.stock-voucher', array_merge(
-            compact('user', 'type', 'voucher', 'entry', 'lines'),
+            compact('user', 'type', 'voucher', 'entry', 'lines', 'selectedPurchaseOrder'),
             $this->formOptions(session('company_id'), $voucher)
         ));
     }
@@ -249,7 +541,13 @@ class StockVoucherController extends Controller
         }
 
         $data = $this->voucherData($request, $companyId, $voucher);
-        $lines = $this->lineRows($request, $companyId, $voucher);
+        $poLines = $voucher['direction'] == 'in' ? $this->purchaseOrderLines($request, $companyId, $entry) : [];
+        $soLines = $voucher['direction'] == 'out' ? $this->salesOrderLines($request, $companyId, $entry) : [];
+        $lines = $this->lineRows($request, $companyId, $voucher, $poLines, $soLines);
+
+        if ($voucher['direction'] == 'out') {
+            $this->checkStock($companyId, $lines, $entry);
+        }
 
         // The voucher number has the financial year in it, so the date can't move to another year
         if (Voucher::financialYear(Carbon::parse($request->date)) != $entry->financial_year) {
@@ -260,10 +558,25 @@ class StockVoucherController extends Controller
 
         // Old rows are replaced by the ones in the form, together with the voucher
         DB::transaction(function () use ($entry, $data, $lines) {
+            $oldPurchaseOrderId = $entry->purchase_order_id;
+            $oldSalesOrderId = $entry->sales_order_id;
+
             $entry->update(array_merge($data, ['updated_by' => session('user_id')]));
 
             $entry->lines()->delete();
             $entry->lines()->createMany($lines);
+
+            // The order's status again: the one it was against before, and the one it is against now
+            $this->refreshPurchaseOrderStatus($oldPurchaseOrderId);
+            $this->refreshSalesOrderStatus($oldSalesOrderId);
+
+            if ($entry->purchase_order_id != $oldPurchaseOrderId) {
+                $this->refreshPurchaseOrderStatus($entry->purchase_order_id);
+            }
+
+            if ($entry->sales_order_id != $oldSalesOrderId) {
+                $this->refreshSalesOrderStatus($entry->sales_order_id);
+            }
         });
 
         return redirect()->route($type . '-register')
@@ -281,7 +594,13 @@ class StockVoucherController extends Controller
             return redirect()->route($type . '-register')->with('error', $this->lockedMessage($entry));
         }
 
-        $entry->delete();
+        DB::transaction(function () use ($entry) {
+            $entry->delete();
+
+            // Its material is not received / sent any more: the PO / Sales Order status goes back
+            $this->refreshPurchaseOrderStatus($entry->purchase_order_id);
+            $this->refreshSalesOrderStatus($entry->sales_order_id);
+        });
 
         return redirect()->route($type . '-register')
             ->with('success', self::TYPES[$type]['label'] . ' ' . $entry->voucher_no . ' deleted successfully.');
@@ -353,7 +672,7 @@ class StockVoucherController extends Controller
             ->where('type', $type)
             // Only the financial year picked in the header
             ->where('financial_year', FinancialYear::code())
-            ->with('party', 'creator', 'lines.item.unit.firstUnit', 'lines.item.unit.secondUnit', 'lines.godown')
+            ->with('party', 'purchaseOrder', 'salesOrder', 'creator', 'lines.item.unit.firstUnit', 'lines.item.unit.secondUnit', 'lines.godown')
             ->when($request->voucher_no, function ($query, $voucherNo) {
                 $query->where('voucher_no', 'like', "%{$voucherNo}%");
             })
@@ -388,17 +707,28 @@ class StockVoucherController extends Controller
             'date'         => 'required|date',
             // Optional, but if picked it must be one this voucher type allows
             'ledger_id'    => ['nullable', Rule::in($partyIds)],
+            // Optional: checked against the party's pending POs in purchaseOrderLines()
+            'purchase_order_id' => 'nullable|integer',
+            // Material Outward, optional: checked in salesOrderLines()
+            'sales_order_id' => 'nullable|integer',
             'reference_no' => 'nullable|string|max:100',
+            // Letters, digits, spaces and dashes, e.g. UP32 AB 1234
+            'vehicle_no'   => ['nullable', 'string', 'max:20', 'regex:/^[A-Za-z0-9 \-]+$/'],
             'narration'    => 'nullable|string|max:1000',
         ], [
+            'vehicle_no.regex' => 'Vehicle No can have only letters, digits, spaces and dashes (e.g. UP32 AB 1234).',
             'ledger_id.in' => 'This ledger can\'t be used as the party here.',
         ]);
 
         return [
-            'date'         => $request->date,
-            'ledger_id'    => $request->ledger_id,
-            'reference_no' => $request->reference_no,
-            'narration'    => $request->narration,
+            'date'              => $request->date,
+            'ledger_id'         => $request->ledger_id,
+            'purchase_order_id' => $voucher['direction'] == 'in' ? ($request->purchase_order_id ?: null) : null,
+            'sales_order_id'    => $voucher['direction'] == 'out' ? ($request->sales_order_id ?: null) : null,
+            'reference_no'      => $request->reference_no,
+            // In capitals, with single spaces: "up32  ab 1234" -> "UP32 AB 1234"
+            'vehicle_no'        => $request->vehicle_no ? mb_strtoupper(preg_replace('/\s+/', ' ', trim($request->vehicle_no))) : null,
+            'narration'         => $request->narration,
         ];
     }
 
@@ -408,24 +738,68 @@ class StockVoucherController extends Controller
      * Item, Godown and Quantity are needed; Rate can be left empty (0).
      * The quantity goes into quantity_in or quantity_out, by the voucher type's direction.
      * Value = Quantity x Rate, worked out here, not taken from the form.
+     * $poLines: the picked PO's pending lines (purchaseOrderLines). A row from the PO must keep the
+     * PO line's item. More than is pending on a PO line can come: the extra is saved as excess_quantity.
+     * $soLines: Material Outward, the picked Sales Order's pending lines (salesOrderLines). A row from
+     * the order must keep the order line's item.
      */
-    private function lineRows(Request $request, $companyId, $voucher)
+    private function lineRows(Request $request, $companyId, $voucher, array $poLines = [], array $soLines = [])
     {
         $items = Item::where('company_id', $companyId)->with('unit.secondUnit')->get()->keyBy('id');
         $godownIds = Godown::where('company_id', $companyId)->pluck('id')->all();
 
         $errors = [];
         $rows = [];
+        // The rows of each PO line on this voucher (their keys in $rows), for the excess
+        $poRows = [];
 
         foreach ((array) $request->input('lines', []) as $i => $row) {
             $itemId = trim($row['item_id'] ?? '');
             $godownId = trim($row['godown_id'] ?? '');
             $quantity = trim($row['quantity'] ?? '');
             $rate = trim($row['rate'] ?? '');
+            $specification = trim($row['specification'] ?? '');
+            $remark = trim($row['remark'] ?? '');
+            // Without a PO picked, no row is linked to a PO line
+            $poLineId = $poLines ? trim($row['purchase_order_line_id'] ?? '') : '';
+            // The same for a Sales Order line
+            $soLineId = $soLines ? trim($row['sales_order_line_id'] ?? '') : '';
 
             // Fully empty row (the godown alone starts filled with Main Location): skip it
-            if ($itemId === '' && $quantity === '' && $rate === '') {
+            if ($itemId === '' && $quantity === '' && $rate === '' && $specification === '' && $remark === '') {
                 continue;
+            }
+
+            if (mb_strlen($specification) > 1000) {
+                $errors["lines.$i.specification"] = 'Specification can be at most 1000 characters.';
+            }
+
+            if (mb_strlen($remark) > 500) {
+                $errors["lines.$i.remark"] = 'Remark can be at most 500 characters.';
+            }
+
+            if ($poLineId !== '') {
+                if (!isset($poLines[$poLineId])) {
+                    $errors["lines.$i.item_id"] = 'This row is not on the picked purchase order, or nothing of it is left to receive.';
+                    continue;
+                }
+
+                if ($poLines[$poLineId]['item_id'] != $itemId) {
+                    $errors["lines.$i.item_id"] = 'This row is for ' . $poLines[$poLineId]['name'] . ' on the purchase order.';
+                    continue;
+                }
+            }
+
+            if ($soLineId !== '') {
+                if (!isset($soLines[$soLineId])) {
+                    $errors["lines.$i.item_id"] = 'This row is not on the picked sales order, or nothing of it is left to send.';
+                    continue;
+                }
+
+                if ($soLines[$soLineId]['item_id'] != $itemId) {
+                    $errors["lines.$i.item_id"] = 'This row is for ' . $soLines[$soLineId]['name'] . ' on the sales order.';
+                    continue;
+                }
             }
 
             $item = $items->get($itemId);
@@ -457,11 +831,23 @@ class StockVoucherController extends Controller
             }
 
             // Stop here for this row if anything is wrong with it
-            if (array_intersect_key($errors, array_flip(["lines.$i.item_id", "lines.$i.godown_id", "lines.$i.quantity", "lines.$i.rate"]))) {
+            if (array_intersect_key($errors, array_flip(["lines.$i.item_id", "lines.$i.godown_id", "lines.$i.quantity", "lines.$i.rate", "lines.$i.specification", "lines.$i.remark"]))) {
                 continue;
             }
 
+            if ($poLineId !== '') {
+                // The row's place in $rows (it is added below)
+                $poRows[$poLineId][] = count($rows);
+            }
+
             $rate = $rate === '' ? 0 : round($rate, 2);
+
+            // A row from the PO / Sales Order is at the order's rate, whatever the form sent
+            if ($poLineId !== '') {
+                $rate = round($poLines[$poLineId]['rate'], 2);
+            } elseif ($soLineId !== '') {
+                $rate = round($soLines[$soLineId]['rate'], 2);
+            }
             $value = round($quantity * $rate, 2);
 
             // 9999999999999.99 is the biggest amount the columns can hold
@@ -471,13 +857,35 @@ class StockVoucherController extends Controller
             }
 
             $rows[] = [
-                'item_id'      => $itemId,
-                'godown_id'    => $godownId,
-                'quantity_in'  => $voucher['direction'] == 'in' ? $quantity : 0,
-                'quantity_out' => $voucher['direction'] == 'out' ? $quantity : 0,
-                'rate'         => $rate,
-                'value'        => $value,
+                'purchase_order_line_id' => $poLineId !== '' ? $poLineId : null,
+                'sales_order_line_id'    => $soLineId !== '' ? $soLineId : null,
+                'item_id'                => $itemId,
+                'specification'          => $specification !== '' ? $specification : null,
+                'remark'                 => $remark !== '' ? $remark : null,
+                'godown_id'              => $godownId,
+                'quantity_in'            => $voucher['direction'] == 'in' ? $quantity : 0,
+                'quantity_out'           => $voucher['direction'] == 'out' ? $quantity : 0,
+                'excess_quantity'        => 0,
+                'rate'                   => $rate,
+                'value'                  => $value,
             ];
+        }
+
+        /**
+         * More than is left on a PO line is allowed: all of it goes into stock, and the part above
+         * the pending quantity is marked as Excess. One PO line can be on two rows (two godowns):
+         * the pending quantity is used up row by row, from the top, and the rest is excess.
+         */
+        foreach ($poRows as $poLineId => $keys) {
+            $left = $poLines[$poLineId]['pending'];
+
+            foreach ($keys as $key) {
+                $quantity = (float) $rows[$key]['quantity_in'];
+                $withinPo = min($quantity, max($left, 0));
+                $left -= $withinPo;
+
+                $rows[$key]['excess_quantity'] = round($quantity - $withinPo, 4);
+            }
         }
 
         if (!$errors && !$rows) {
@@ -489,6 +897,227 @@ class StockVoucherController extends Controller
         }
 
         return $rows;
+    }
+
+    /**
+     * Material Inward form, after a Party is picked (AJAX): that party's Purchase Orders that still
+     * have material to come, with their pending lines, as JSON for the PO dropdown.
+     *   ?ledger_id=  the party
+     *   ?except=     Edit page: this voucher's id. Its own rows are not counted as received (else they
+     *                would count twice), and its PO is listed even if it is Received now.
+     */
+    public function pendingPos(Request $request)
+    {
+        if (!User::find(session('user_id'))) {
+            return response()->json([], 401);
+        }
+
+        $companyId = session('company_id');
+
+        if (!$request->ledger_id) {
+            return response()->json([]);
+        }
+
+        $except = $request->except
+            ? StockVoucher::where('company_id', $companyId)->where('type', 'material-inward')->find($request->except)
+            : null;
+
+        return response()->json(array_values($this->pendingPurchaseOrders($companyId, $request->ledger_id, $except)));
+    }
+
+    /**
+     * A party's Purchase Orders that still have material to come, keyed by PO id:
+     *   ['id', 'no', 'date', 'lines' => [line id => ['line_id', 'item_id', 'name', 'specification',
+     *    'ordered', 'pending', 'unit', 'rate']]]
+     * Pending = PO line qty - the quantity_in of every inward row of that line. Only Goods lines
+     * (an item of the Items master); a line with nothing pending is left out, and a PO with no line left too.
+     * $except: the voucher being edited (see pendingPos).
+     */
+    private function pendingPurchaseOrders($companyId, $ledgerId, ?StockVoucher $except = null)
+    {
+        $keepId = $except?->purchase_order_id;
+
+        $orders = PurchaseOrder::where('company_id', $companyId)
+            ->where('client_ledger_id', $ledgerId)
+            ->where(function ($query) use ($keepId) {
+                // Open POs of this and earlier financial years (a PO of March can get its material
+                // in April), not of a later year than the one picked in the header
+                $query->whereIn('status', self::OPEN_PO_STATUSES)
+                    ->whereDate('po_date', '<=', FinancialYear::end()->format('Y-m-d'));
+
+                // Edit page: the voucher's own PO, whatever its status
+                if ($keepId) {
+                    $query->orWhere('id', $keepId);
+                }
+            })
+            ->with(['lines' => fn ($query) => $query->where('line_type', 'inventory')->whereNotNull('item_id')])
+            ->orderBy('po_date')
+            ->orderBy('id')
+            ->get();
+
+        // What has come in for each line so far
+        $received = StockVoucherLine::whereIn('purchase_order_line_id', $orders->pluck('lines')->flatten()->pluck('id'))
+            ->when($except, fn ($query) => $query->where('stock_voucher_id', '!=', $except->id))
+            ->groupBy('purchase_order_line_id')
+            ->selectRaw('purchase_order_line_id, SUM(quantity_in) as quantity')
+            ->pluck('quantity', 'purchase_order_line_id');
+
+        $result = [];
+
+        foreach ($orders as $order) {
+            $lines = [];
+
+            foreach ($order->lines as $line) {
+                // Below 0 when more came than ordered (Excess): nothing pending either way
+                $pending = round($line->qty - ($received[$line->id] ?? 0), 4);
+
+                if ($pending <= 0) {
+                    continue;
+                }
+
+                $lines[$line->id] = [
+                    'line_id'       => $line->id,
+                    'item_id'       => $line->item_id,
+                    'name'          => $line->name,
+                    'specification' => $line->specification,
+                    'ordered'       => (float) $line->qty,
+                    'pending'       => (float) $pending,
+                    'unit'          => $line->unit_name,
+                    'rate'          => (float) $line->rate,
+                ];
+            }
+
+            if ($lines) {
+                $result[$order->id] = [
+                    'id'    => $order->id,
+                    'no'    => $order->purchase_order_no,
+                    'date'  => $order->po_date->format('d-m-Y'),
+                    // A list (not keyed) in the JSON, in the PO's own order
+                    'lines' => array_values($lines),
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * The Purchase Order picked on the form, checked: it must be one of the party's POs that still has
+     * material to come. Returns its pending lines keyed by line id (for lineRows), or [] without a PO.
+     */
+    private function purchaseOrderLines(Request $request, $companyId, ?StockVoucher $entry)
+    {
+        if (!$request->purchase_order_id) {
+            return [];
+        }
+
+        if (!$request->ledger_id) {
+            throw ValidationException::withMessages(['purchase_order_id' => 'Pick the party of the purchase order first.']);
+        }
+
+        $orders = $this->pendingPurchaseOrders($companyId, $request->ledger_id, $entry);
+        $order = $orders[$request->purchase_order_id] ?? null;
+
+        if (!$order) {
+            throw ValidationException::withMessages([
+                'purchase_order_id' => 'This purchase order is not of this party, or all of its material has already come.',
+            ]);
+        }
+
+        return collect($order['lines'])->keyBy('line_id')->all();
+    }
+
+    /**
+     * A PO's status from what has come in against it:
+     *   everything -> Received, some -> Partially Received,
+     *   nothing (e.g. its inward was deleted) -> back to Sent to Supplier.
+     * A Cancelled PO stays Cancelled.
+     */
+    private function refreshPurchaseOrderStatus($purchaseOrderId)
+    {
+        if (!$purchaseOrderId) {
+            return;
+        }
+
+        $order = PurchaseOrder::with(['lines' => fn ($query) => $query->where('line_type', 'inventory')->whereNotNull('item_id')])
+            ->find($purchaseOrderId);
+
+        if (!$order || $order->status == 'Cancelled') {
+            return;
+        }
+
+        $received = StockVoucherLine::whereIn('purchase_order_line_id', $order->lines->pluck('id'))
+            ->groupBy('purchase_order_line_id')
+            ->selectRaw('purchase_order_line_id, SUM(quantity_in) as quantity')
+            ->pluck('quantity', 'purchase_order_line_id');
+
+        $anything = $received->sum() > 0;
+        $everything = $order->lines->isNotEmpty()
+            && $order->lines->every(fn ($line) => round($received[$line->id] ?? 0, 4) >= round($line->qty, 4));
+
+        if ($everything) {
+            $status = 'Received';
+        } elseif ($anything) {
+            $status = 'Partially Received';
+        } elseif (in_array($order->status, ['Partially Received', 'Received'])) {
+            $status = 'Sent to Supplier';
+        } else {
+            $status = $order->status;
+        }
+
+        if ($status != $order->status) {
+            $order->update(['status' => $status]);
+        }
+    }
+
+    /**
+     * A Sales Order's status from what has gone out against it (its Goods lines only):
+     *   everything -> Completed, some -> In Progress,
+     *   nothing (e.g. its outward was deleted) -> back to Open.
+     * A Cancelled order stays Cancelled.
+     */
+    private function refreshSalesOrderStatus($salesOrderId)
+    {
+        if (!$salesOrderId) {
+            return;
+        }
+
+        $order = SalesOrder::with(['lines' => fn ($query) => $query->where('line_type', 'inventory')->whereNotNull('item_id')])
+            ->find($salesOrderId);
+
+        if (!$order || $order->status == 'Cancelled' || $order->lines->isEmpty()) {
+            return;
+        }
+
+        $sent = StockVoucherLine::whereIn('sales_order_line_id', $order->lines->pluck('id'))
+            ->groupBy('sales_order_line_id')
+            ->selectRaw('sales_order_line_id, SUM(quantity_out) as quantity')
+            ->pluck('quantity', 'sales_order_line_id');
+
+        $anything = $sent->sum() > 0;
+        $everything = $order->lines->every(fn ($line) => round($sent[$line->id] ?? 0, 4) >= round($line->qty, 4));
+
+        if ($everything) {
+            $status = 'Completed';
+        } elseif ($anything) {
+            $status = 'In Progress';
+        } elseif (in_array($order->status, ['In Progress', 'Completed'])) {
+            $status = 'Open';
+        } else {
+            $status = $order->status;
+        }
+
+        if ($status != $order->status) {
+            $order->update(['status' => $status]);
+        }
+    }
+
+    // The PO shown picked when the form opens: the one sent back with an error, else the saved one (Edit)
+    private function selectedPurchaseOrder($companyId, ?StockVoucher $entry)
+    {
+        $id = old('purchase_order_id', $entry?->purchase_order_id);
+
+        return $id ? PurchaseOrder::where('company_id', $companyId)->find($id) : null;
     }
 
     // A voucher number: prefix / year / serial with 5 digits, e.g. Sl/26-27/00001

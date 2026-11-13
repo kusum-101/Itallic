@@ -17,6 +17,18 @@ class InterCompanyEntry extends Model
         'handled_at' => 'datetime',
     ];
 
+    // Reasons the buyer can pick when rejecting a sale. With Other they type their own.
+    public const REJECT_REASONS = [
+        'Quality Issue',
+        'Wrong Rate / Amount',
+        'Wrong Quantity',
+        'Goods Damaged',
+        'Goods Not Received',
+        'Not Ordered',
+        'Duplicate Bill',
+        'Other',
+    ];
+
     // Sale fields that, when edited, send the sale to the buyer again
     private const SENT_FIELDS = ['date', 'dr_ledger_id', 'reference', 'bill_no', 'quote_amount', 'amount', 'narration'];
 

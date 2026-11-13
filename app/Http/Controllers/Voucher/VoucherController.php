@@ -3,9 +3,13 @@
 namespace App\Http\Controllers\Voucher;
 
 use App\Http\Controllers\Controller;
+use App\Models\Address;
 use App\Models\Group;
 use App\Models\InterCompanyEntry;
 use App\Models\Ledger;
+use App\Models\LedgerAddress;
+use App\Models\SalesOrder;
+use App\Models\State;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Models\VoucherDocument;
@@ -26,16 +30,21 @@ class VoucherController extends Controller
      *   prefix -> start of the voucher number, e.g. Jv/26-27/00001
      *   dr, cr -> default groups whose ledgers can be picked on the Debit / Credit side
      *             (their sub-groups count too). Empty = all ledgers.
+     *   party  -> (optional) the customer's / supplier's side: picking that ledger shows its GSTIN,
+     *             billing / shipping address and place of supply, which are saved with the voucher.
+     *             These types get the Dr / Cr rows form (voucher/entry-voucher)
+     *   party_label -> what that ledger is called on the form (Customer / Supplier)
+     *   tax    -> (optional) the side whose dropdown also lists the Duties & Taxes ledgers (e.g. GST rows of a sale)
      *
      * To add a new voucher type, add one line here: its routes (/type,
      * /type-register, ...) are made from this list in routes/web.php.
      */
     public const TYPES = [
         'journal'  => ['label' => 'Journal',  'prefix' => 'Jv',  'dr' => [], 'cr' => []],
-        'sales'    => ['label' => 'Sales',    'prefix' => 'Sl',  'dr' => ['Sundry Debtors'], 'cr' => ['Sales Accounts']],
-        'purchase' => ['label' => 'Purchase', 'prefix' => 'Pur', 'dr' => ['Purchase Accounts'], 'cr' => ['Sundry Creditors']],
+        'sales'    => ['label' => 'Sales',    'prefix' => 'Sl',  'dr' => ['Sundry Debtors'], 'cr' => ['Sales Accounts'], 'party' => 'dr', 'party_label' => 'Customer', 'tax' => 'cr'],
+        'purchase' => ['label' => 'Purchase', 'prefix' => 'Pur', 'dr' => ['Purchase Accounts'], 'cr' => ['Sundry Creditors'], 'party' => 'cr', 'party_label' => 'Supplier'],
         'receipt'  => ['label' => 'Receipt',  'prefix' => 'Rct', 'dr' => ['Bank Accounts', 'Cash-in-Hand'], 'cr' => ['Sundry Debtors', 'Loans (Liability)']],
-        'payment'  => ['label' => 'Payment',  'prefix' => 'Pmt', 'dr' => ['Sundry Creditors'], 'cr' => ['Bank Accounts', 'Cash-in-Hand']],
+        'payment'  => ['label' => 'Payment',  'prefix' => 'Pmt', 'dr' => ['Sundry Creditors', 'Direct Expenses', 'Indirect Expenses'],'cr' => ['Bank Accounts', 'Cash-in-Hand']],
         'contra'   => ['label' => 'Contra',   'prefix' => 'Ctr', 'dr' => ['Bank Accounts', 'Cash-in-Hand'], 'cr' => ['Bank Accounts', 'Cash-in-Hand']],
     ];
 
@@ -59,9 +68,6 @@ class VoucherController extends Controller
 
         $query = $this->filteredVouchers($request, $type, $companyId);
 
-        // Total amount of every voucher that matches the filters (not just this page)
-        $totalAmount = (clone $query)->sum('amount');
-
         $vouchers = $query->paginate(self::PER_PAGE)->withQueryString();
 
         // "Ledger" filter dropdown: every ledger this voucher type can use on either side
@@ -70,7 +76,7 @@ class VoucherController extends Controller
             ->unique('id')
             ->sortBy('name');
 
-        return view('voucher.list-voucher', compact('user', 'type', 'voucher', 'vouchers', 'totalAmount', 'ledgerOptions'));
+        return view('voucher.list-voucher', compact('user', 'type', 'voucher', 'vouchers', 'ledgerOptions'));
     }
 
     // Export to Excel: every voucher that matches the register's filters, as a .csv file
@@ -138,7 +144,53 @@ class VoucherController extends Controller
         // The number this voucher will get, shown in the No box
         $nextNo = $this->nextNumber($companyId, $type);
 
-        return view('voucher.voucher', compact('user', 'type', 'voucher', 'entry', 'drLedgers', 'crLedgers', 'nextNo'));
+        // Sales: /sales?sales_order={id} starts from that Sales Order
+        $salesOrder = null;
+        $prefill = null;
+
+        if ($type == 'sales' && request('sales_order')) {
+            $salesOrder = SalesOrder::where('company_id', $companyId)->with('quotation', 'lines', 'sale')->findOrFail(request('sales_order'));
+
+            if ($salesOrder->sale) {
+                return redirect()->route('sales.show', $salesOrder->sale->id)
+                    ->with('error', 'Sales Order ' . $salesOrder->docNo() . ' already has sale ' . $salesOrder->sale->voucher_no . '.');
+            }
+
+            if ($salesOrder->status == 'Cancelled') {
+                return redirect()->route('sales-orders.index')
+                    ->with('error', 'Sales Order ' . $salesOrder->docNo() . ' is Cancelled, so a sale can\'t be made from it.');
+            }
+
+            $prefill = $this->salesOrderPrefill($salesOrder, $crLedgers);
+        }
+
+        return view($this->formView($type), array_merge(
+            compact('user', 'type', 'voucher', 'entry', 'drLedgers', 'crLedgers', 'nextNo', 'salesOrder', 'prefill') + ['taxLedgers' => $this->taxLedgers($companyId, $voucher)],
+            $this->partyView($companyId, $voucher, $drLedgers, $crLedgers)
+        ));
+    }
+
+    /**
+     * What a sale made from a Sales Order starts with:
+     *   dr     -> the customer (the order's client), cr -> the Sales account, amount -> the order's total.
+     *   The Sales account: the order's first Account line ledger (a Sales Accounts ledger), else the
+     *   only Sales ledger, else none (picked on the form).
+     *   quote_amount -> the quotation's total (else the order's), narration, place_of_supply_id.
+     */
+    private function salesOrderPrefill(SalesOrder $order, $crLedgers)
+    {
+        $salesIds = $crLedgers->pluck('id');
+        $salesLedger = $order->lines->where('line_type', 'account')->pluck('ledger_id')->first(fn ($id) => $salesIds->contains($id))
+            ?? ($crLedgers->count() == 1 ? $crLedgers->first()->id : null);
+
+        return [
+            'dr'                 => $order->client_ledger_id,
+            'cr'                 => $salesLedger,
+            'amount'             => (float) $order->total_amount,
+            'quote_amount'       => (float) ($order->quotation->total_amount ?? $order->total_amount),
+            'narration'          => 'Against Sales Order ' . $order->docNo() . ($order->quotation ? ' (Quotation ' . $order->quotation->docNo() . ')' : ''),
+            'place_of_supply_id' => $order->place_of_supply_id,
+        ];
     }
 
     // Save the new voucher
@@ -150,6 +202,27 @@ class VoucherController extends Controller
         $data = $this->voucherData($request, $type, $companyId);
         $financialYear = Voucher::financialYear(Carbon::parse($request->date));
 
+        // Sales made from a Sales Order: an order of this company that has no sale yet and isn't Cancelled
+        $salesOrderId = null;
+
+        if ($type == 'sales' && $request->filled('sales_order_id')) {
+            $order = SalesOrder::where('company_id', $companyId)
+                ->where('status', '!=', 'Cancelled')
+                ->whereDoesntHave('sale')
+                ->find($request->sales_order_id);
+
+            if (!$order) {
+                throw ValidationException::withMessages(['sales_order_id' => 'This Sales Order already has a sale, or it is Cancelled.']);
+            }
+
+            // The sale's customer must be the order's client
+            if ($order->client_ledger_id != $request->dr_ledger_id) {
+                throw ValidationException::withMessages(['dr_ledger_id' => 'The customer must be the Sales Order\'s client (' . ($order->client->name ?? '') . ').']);
+            }
+
+            $salesOrderId = $order->id;
+        }
+
         // A new voucher goes into the financial year picked in the header
         if ($financialYear != FinancialYear::code()) {
             throw ValidationException::withMessages([
@@ -160,12 +233,13 @@ class VoucherController extends Controller
         }
 
         // Voucher, its number and its documents are saved together: if one fails, nothing is saved
-        $entry = DB::transaction(function () use ($request, $data, $type, $companyId, $financialYear) {
+        $entry = DB::transaction(function () use ($request, $data, $type, $companyId, $financialYear, $salesOrderId) {
             $serial = Voucher::nextSerial($companyId, $type, $financialYear);
 
             $entry = Voucher::create(array_merge($data, [
                 'company_id'     => $companyId,
                 'type'           => $type,
+                'sales_order_id' => $salesOrderId,
                 'financial_year' => $financialYear,
                 'serial'         => $serial,
                 // e.g. Jv/26-27/00001
@@ -175,6 +249,11 @@ class VoucherController extends Controller
 
             $this->saveDocuments($request, $entry);
 
+            // The Sales Order is done once its sale is made
+            if ($salesOrderId) {
+                SalesOrder::where('id', $salesOrderId)->update(['status' => 'Completed']);
+            }
+
             // A sale to another company on this software goes to its Incoming Vouchers
             if ($type == 'sales') {
                 InterCompanyEntry::syncFromSale($entry);
@@ -183,7 +262,8 @@ class VoucherController extends Controller
             return $entry;
         });
 
-        return redirect()->route($type . '-register')
+        // Save & Next (Sales form): straight to a new, empty form
+        return redirect()->route($request->boolean('save_next') ? $type : $type . '-register')
             ->with('success', self::TYPES[$type]['label'] . ' ' . $entry->voucher_no . ' saved successfully.');
     }
 
@@ -199,7 +279,7 @@ class VoucherController extends Controller
         $type = $this->type();
         $voucher = self::TYPES[$type];
 
-        $entry = $this->findVoucher($id)->load('drLedger', 'crLedger', 'documents', 'creator', 'verifier', 'sentTo.toCompany', 'receivedFrom.fromCompany', 'receivedFrom.sale');
+        $entry = $this->findVoucher($id)->load('drLedger', 'crLedger', 'placeOfSupply', 'salesOrder', 'documents', 'creator', 'verifier', 'sentTo.toCompany', 'receivedFrom.fromCompany', 'receivedFrom.sale');
 
         return view('voucher.show-voucher', compact('user', 'type', 'voucher', 'entry'));
     }
@@ -217,7 +297,7 @@ class VoucherController extends Controller
         $type = $this->type();
         $voucher = self::TYPES[$type];
 
-        $entry = $this->findVoucher($id)->load('documents');
+        $entry = $this->findVoucher($id)->load('documents', 'salesOrder');
 
         if ($entry->isVerified()) {
             return redirect()->route($type . '-register')->with('error', $this->lockedMessage($entry));
@@ -226,7 +306,10 @@ class VoucherController extends Controller
         $drLedgers = $this->ledgersUnder($companyId, $voucher['dr']);
         $crLedgers = $this->ledgersUnder($companyId, $voucher['cr']);
 
-        return view('voucher.voucher', compact('user', 'type', 'voucher', 'entry', 'drLedgers', 'crLedgers'));
+        return view($this->formView($type), array_merge(
+            compact('user', 'type', 'voucher', 'entry', 'drLedgers', 'crLedgers') + ['salesOrder' => $entry->salesOrder, 'prefill' => null, 'taxLedgers' => $this->taxLedgers($companyId, $voucher)],
+            $this->partyView($companyId, $voucher, $drLedgers, $crLedgers)
+        ));
     }
 
     // Save changes to an existing voucher
@@ -241,7 +324,7 @@ class VoucherController extends Controller
             return redirect()->route($type . '-register')->with('error', $this->lockedMessage($entry));
         }
 
-        $data = $this->voucherData($request, $type, $companyId);
+        $data = $this->voucherData($request, $type, $companyId, $entry);
 
         // The voucher number has the financial year in it, so the date can't move to another year
         if (Voucher::financialYear(Carbon::parse($request->date)) != $entry->financial_year) {
@@ -289,6 +372,11 @@ class VoucherController extends Controller
         // voucher_documents rows go with the voucher (onDelete cascade). For a sale, a buyer company
         // that already saved it is told (Voucher::booted), in the same transaction.
         DB::transaction(function () use ($entry) {
+            // A sale made from a Sales Order: the order is open again (a new sale can be made from it)
+            if ($entry->sales_order_id) {
+                SalesOrder::where('id', $entry->sales_order_id)->where('status', 'Completed')->update(['status' => 'Open']);
+            }
+
             $entry->delete();
         });
 
@@ -333,6 +421,13 @@ class VoucherController extends Controller
     private function type()
     {
         return request()->route('type');
+    }
+
+    // The Add / Edit form: types with a party (Sales, Purchase) get the Dr / Cr rows page
+    // (Sales with its GST part), the others share one
+    private function formView($type)
+    {
+        return empty(self::TYPES[$type]['party']) ? 'voucher.voucher' : 'voucher.entry-voucher';
     }
 
     // One voucher of the current company and the current type (404 for anything else)
@@ -388,7 +483,7 @@ class VoucherController extends Controller
      * Check the form and return the values to save (used by both store and update).
      * The Debit / Credit ledgers must be ones this voucher type allows.
      */
-    private function voucherData(Request $request, $type, $companyId)
+    private function voucherData(Request $request, $type, $companyId, ?Voucher $entry = null)
     {
         $voucher = self::TYPES[$type];
 
@@ -405,6 +500,10 @@ class VoucherController extends Controller
             'quote_amount' => 'nullable|numeric|min:0|max:9999999999999.99',
             'amount'       => 'required|numeric|min:0.01|max:9999999999999.99',
             'narration'    => 'nullable|string|max:1000',
+            // Customer section (types with a 'party'): one of the customer's shipping address ids, or
+            // "saved" = keep the one already on this voucher. No place of supply = the shipping address's state
+            'shipping_address_id' => 'nullable|string|max:20',
+            'place_of_supply_id'  => 'nullable|integer|exists:states,id',
             'documents'    => 'nullable|array|max:10',
             // 2 MB: the server (php.ini upload_max_filesize) doesn't take bigger files
             'documents.*'  => 'file|mimes:jpg,jpeg,png,webp,pdf|max:2048',
@@ -423,7 +522,7 @@ class VoucherController extends Controller
         $quoteAmount = $request->filled('quote_amount') ? round($request->quote_amount, 2) : null;
         $amount = round($request->amount, 2);
 
-        return [
+        return array_merge([
             'date'         => $request->date,
             'dr_ledger_id' => $request->dr_ledger_id,
             'cr_ledger_id' => $request->cr_ledger_id,
@@ -434,7 +533,102 @@ class VoucherController extends Controller
             // Worked out here again, not taken from the form
             'due_amount'   => max(($quoteAmount ?? 0) - $amount, 0),
             'narration'    => $request->narration,
+        ], $this->partyFields($request, $voucher, $entry, $companyId));
+    }
+
+    /**
+     * Customer / supplier details saved with the voucher (only types with a 'party' side: Sales, Purchase):
+     * GSTIN, billing address, the shipping (Purchase: dispatch from) address picked on the form and the place of supply.
+     * They are read from the customer's ledger here (not taken from the form) and kept as text,
+     * so editing the ledger later doesn't change this voucher. When the same customer's ledger
+     * has no address any more, editing the voucher keeps the one already saved.
+     */
+    private function partyFields(Request $request, array $voucher, ?Voucher $entry, $companyId)
+    {
+        if (empty($voucher['party'])) {
+            return [];
+        }
+
+        $column = $voucher['party'] . '_ledger_id';
+
+        // Already checked above: a ledger of this company that this side allows
+        $ledger = Ledger::with('addresses.state', 'addresses.district')->find($request->$column);
+
+        $samePartyAsSaved = $entry && $entry->$column == $ledger->id;
+
+        $billing = $ledger->addresses->firstWhere('type', 'Billing');
+        $shippingRows = $ledger->addresses->where('type', 'Shipping');
+
+        if ($request->shipping_address_id == 'saved' && $samePartyAsSaved) {
+            $shippingText = $entry->shipping_address;
+            $shippingStateId = $entry->place_of_supply_id;
+        } else {
+            // The one picked, else the first shipping address, else the billing address
+            $shipping = $shippingRows->firstWhere('id', (int) $request->shipping_address_id) ?? $shippingRows->first() ?? $billing;
+            $shippingText = $shipping?->fullText() ?? ($samePartyAsSaved ? $entry->shipping_address : null);
+            $shippingStateId = $shipping?->state_id ?? ($samePartyAsSaved ? $entry->place_of_supply_id : null);
+        }
+
+        return [
+            'party_gst_no'       => $ledger->gst_no,
+            'billing_address'    => $billing?->fullText() ?? ($samePartyAsSaved ? $entry->billing_address : null),
+            'shipping_address'   => $shippingText,
+            // Picked on the form, else the state the goods are sent to:
+            // Sales = the customer's shipping address, Purchase (party on Credit side) = this company
+            'place_of_supply_id' => $request->place_of_supply_id
+                ?: ($voucher['party'] == 'cr' ? self::companyStateId($companyId) : $shippingStateId),
         ];
+    }
+
+    /**
+     * What the form's customer section needs (only types with a 'party' side, e.g. Sales):
+     *   partyDetails   -> per customer ledger id: GSTIN, billing address, shipping addresses
+     *   states         -> Place of Supply dropdown
+     *   companyStateId -> this company's state, to tell CGST + SGST (same state) from IGST
+     */
+    private function partyView($companyId, array $voucher, $drLedgers, $crLedgers)
+    {
+        if (empty($voucher['party'])) {
+            return [];
+        }
+
+        return self::partyData($companyId, $voucher['party'] == 'dr' ? $drLedgers : $crLedgers);
+    }
+
+    // partyView for these customer ledgers (also used by the Quotation form)
+    public static function partyData($companyId, $ledgers)
+    {
+        $addresses = LedgerAddress::where('company_id', $companyId)
+            ->whereIn('ledger_id', $ledgers->pluck('id'))
+            ->with('state', 'district')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('ledger_id');
+
+        $partyDetails = $ledgers->mapWithKeys(function ($ledger) use ($addresses) {
+            $rows = $addresses[$ledger->id] ?? collect();
+            $billing = $rows->firstWhere('type', 'Billing');
+
+            return [$ledger->id => [
+                'gst_no'   => $ledger->gst_no,
+                'billing'  => $billing?->summary(),
+                'shipping' => $rows->where('type', 'Shipping')->map->summary()->values(),
+            ]];
+        });
+
+        $states = State::list();
+        $companyStateId = self::companyStateId($companyId, $states);
+
+        return compact('partyDetails', 'states', 'companyStateId');
+    }
+
+    // This company's state id (null when it isn't given). The state is typed on the company form,
+    // so it is matched to the states list by name
+    public static function companyStateId($companyId, $states = null)
+    {
+        $companyState = trim((string) Address::where('company_id', $companyId)->where('type', 'Billing address')->value('state'));
+
+        return ($states ?? State::list())->first(fn ($state) => strcasecmp($state->name, $companyState) == 0)?->id;
     }
 
     // Store the uploaded document proofs of a voucher: storage/app/private/vouchers/{company}/{voucher}/
@@ -480,6 +674,16 @@ class VoucherController extends Controller
         }
 
         return $ledgers;
+    }
+
+    // The Duties & Taxes ledgers (GST etc.) for the form's 'tax' side, as ['side' => 'cr', 'ledgers' => ...]. Empty for other types
+    private function taxLedgers($companyId, array $voucher)
+    {
+        if (empty($voucher['tax'])) {
+            return ['side' => null, 'ledgers' => collect()];
+        }
+
+        return ['side' => $voucher['tax'], 'ledgers' => $this->ledgersUnder($companyId, ['Duties & Taxes'])];
     }
 
     // A voucher number: prefix / year / serial with 5 digits, e.g. Sl/26-27/00001

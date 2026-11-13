@@ -21,20 +21,25 @@ class State extends Model
      * Cache a dropdown list for good, but never an empty one: an empty list
      * means the data isn't seeded yet, so it's read again next time.
      * Used by District and City too.
+     *
+     * Only plain arrays go in the cache, never Eloquent objects: the cache
+     * refuses to unserialize objects, so they would come back broken.
      */
     public static function cached($key, $query)
     {
-        $list = Cache::get($key);
+        $rows = Cache::get($key);
 
-        if ($list === null || $list->isEmpty()) {
-            $list = $query();
+        // Anything that isn't a non-empty array (nothing yet, or an old
+        // broken entry holding objects) is read again from the database
+        if (! is_array($rows) || empty($rows)) {
+            $rows = $query()->map(fn ($row) => $row->only(['id', 'name']))->all();
 
-            if ($list->isNotEmpty()) {
-                Cache::forever($key, $list);
+            if (! empty($rows)) {
+                Cache::forever($key, $rows);
             }
         }
 
-        return $list;
+        return collect($rows)->map(fn ($row) => (object) $row);
     }
 
     // The districts in this state

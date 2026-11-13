@@ -20,6 +20,18 @@ class StockVoucherLine extends Model
         return $this->belongsTo(Item::class);
     }
 
+    // The Purchase Order line this row's material is for (can be null)
+    public function purchaseOrderLine()
+    {
+        return $this->belongsTo(PurchaseOrderLine::class);
+    }
+
+    // The Sales Order line this row's material is sent for (can be null)
+    public function salesOrderLine()
+    {
+        return $this->belongsTo(SalesOrderLine::class);
+    }
+
     // The godown it came into / went out of
     public function godown()
     {

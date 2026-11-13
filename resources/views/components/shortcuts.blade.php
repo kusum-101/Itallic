@@ -9,7 +9,7 @@
    */
   $shortcutGroups = [
       'Navigate to module' => [
-          ['label' => 'Switch Company',        'keys' => ['F1'],                  'url' => route('select-company')],
+          ['label' => 'Switch Company',        'keys' => ['F1'],                   'url' => route('select-company')],
           ['label' => 'Change Financial Year', 'keys' => ['F2'],                  'action' => 'year'],
           ['label' => 'Dashboard',             'keys' => ['Alt', 'Shift', 'H'],   'url' => route('dashboardUser')],
           ['label' => 'Company Setting',       'keys' => ['Alt', 'Shift', 'M'],   'url' => route('company-setting')],

@@ -13,9 +13,6 @@
       </div>
       <p class="mt-0.5 text-sm text-muted-foreground">Total : {{ $ledgers->count() }}</p>
     </div>
-    <a href="{{ route('ledgers.create') }}" class="flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
-      <i data-lucide="plus" class="size-4"></i> Add
-    </a>
   </div>
 
   <!-- Success / error message (e.g. after adding, editing or deleting a ledger) -->
@@ -53,6 +50,9 @@
     </button>
     <a href="{{ route('ledgers.index') }}" class="flex h-10 shrink-0 items-center rounded-lg border border-input px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent">
       Reset
+    </a>
+    <a href="{{ route('ledgers.create') }}" class="flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+      <i data-lucide="plus" class="size-4"></i> Add
     </a>
 
   </form>

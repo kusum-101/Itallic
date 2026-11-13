@@ -43,4 +43,16 @@ class Item extends Model
     {
         return $this->hasMany(StockVoucherLine::class);
     }
+
+    // Lines of quotations that use this item
+    public function quotationLines()
+    {
+        return $this->hasMany(QuotationLine::class);
+    }
+
+    // Lines of sales orders that use this item
+    public function salesOrderLines()
+    {
+        return $this->hasMany(SalesOrderLine::class);
+    }
 }

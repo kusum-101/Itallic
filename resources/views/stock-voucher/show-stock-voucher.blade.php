@@ -30,7 +30,11 @@
       $voucher['label'] . ' Date' => $entry->date->format('d-m-Y'),
       'Financial Year'            => $entry->financial_year,
       'Party'                     => $entry->party->name ?? '-',
+      // Material Inward: its Purchase Order; Material Outward: its Sales Order
+      ($voucher['direction'] == 'in' ? 'Purchase Order' : 'Sales Order')
+                                  => $voucher['direction'] == 'in' ? ($entry->purchaseOrder->purchase_order_no ?? '-') : ($entry->salesOrder->order_no ?? '-'),
       'Challan / Bill No'         => $entry->reference_no ?: '-',
+      'Vehicle No'                => $entry->vehicle_no ?: '-',
       'Total Value'               => number_format($entry->lines->sum('value'), 2),
       'Created'                   => ($entry->creator->name ?? '-') . ', ' . $entry->created_at->format('d-m-Y h:i A'),
       'Verified'                  => $entry->isVerified() ? ($entry->verifier->name ?? '-') . ', ' . $entry->verified_at->format('d-m-Y h:i A') : '-',
@@ -48,6 +52,8 @@
           <tr>
             <th class="px-4 py-3 text-start font-semibold">S.No.</th>
             <th class="px-4 py-3 text-start font-semibold">Item</th>
+            <th class="px-4 py-3 text-start font-semibold">Specification</th>
+            <th class="px-4 py-3 text-start font-semibold">Remark</th>
             <th class="px-4 py-3 text-start font-semibold">Godown</th>
             <th class="px-4 py-3 text-end font-semibold">Quantity</th>
             <th class="px-4 py-3 text-end font-semibold">Rate</th>
@@ -59,9 +65,17 @@
           <tr>
             <td class="px-4 py-3 text-muted-foreground">{{ $loop->iteration }}</td>
             <td class="px-4 py-3 font-medium text-foreground">{{ $line->item->name }}</td>
+            <td class="px-4 py-3 text-muted-foreground" style="white-space: pre-line">{{ $line->specification ?: '-' }}</td>
+            <td class="px-4 py-3 text-muted-foreground" style="white-space: pre-line">{{ $line->remark ?: '-' }}</td>
             <td class="px-4 py-3 text-muted-foreground">{{ $line->godown->name }}</td>
             {{-- e.g. 12.500 Kg, or 2 Box 6 Pcs for a compound unit --}}
-            <td class="whitespace-nowrap px-4 py-3 text-end text-foreground">{{ $line->item->unit->formatQuantity($line->quantity()) }}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-end text-foreground">
+              {{ $line->item->unit->formatQuantity($line->quantity()) }}
+              {{-- More came than was left on the PO: it is in stock, shown here as Excess --}}
+              @if($line->excess_quantity > 0)
+                <p class="mt-0.5 text-xs" style="color: #d97706">Excess: {{ $line->item->unit->formatQuantity($line->excess_quantity) }}</p>
+              @endif
+            </td>
             <td class="px-4 py-3 text-end text-muted-foreground">{{ number_format($line->rate, 2) }}</td>
             <td class="px-4 py-3 text-end text-foreground">{{ number_format($line->value, 2) }}</td>
           </tr>
@@ -69,7 +83,7 @@
         </tbody>
         <tfoot class="border-t border-border font-medium text-foreground">
           <tr>
-            <td class="px-4 py-3 text-end" colspan="5">Total</td>
+            <td class="px-4 py-3 text-end" colspan="7">Total</td>
             <td class="px-4 py-3 text-end">{{ number_format($entry->lines->sum('value'), 2) }}</td>
           </tr>
         </tfoot>

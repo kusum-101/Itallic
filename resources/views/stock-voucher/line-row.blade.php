@@ -4,11 +4,24 @@
   $row     : saved / old values of this row
   $items   : this company's items (with their unit)
   $godowns : this company's godowns, Main Location first (a new row starts with it)
+  $po      : true on Material Inward: the Specification column, and the hidden link to the
+             Purchase Order line the row was filled from
+  $so      : true on Material Outward: the Specification / Remark columns, and the hidden link to the
+             Sales Order line the row was filled from
   The unit under Quantity and the Value are filled by the script in stock-voucher.blade.php
   (Value is worked out again by the controller when saving).
 --}}
+@php $po = $po ?? false; $so = $so ?? false; @endphp
 <tr data-line-row data-draft-row>
   <td class="px-2 py-2 align-top">
+    @if($so)
+      {{-- Material Outward: the Sales Order line this row came from (empty for a row not from the order) --}}
+      <input type="hidden" name="lines[{{ $i }}][sales_order_line_id]" value="{{ $row['sales_order_line_id'] ?? '' }}" data-line-so>
+    @endif
+    @if($po)
+      {{-- The PO line this row came from (empty for a row not from the PO) --}}
+      <input type="hidden" name="lines[{{ $i }}][purchase_order_line_id]" value="{{ $row['purchase_order_line_id'] ?? '' }}" data-line-po>
+    @endif
     {{-- data-symbol / data-decimals / data-hint: the unit the quantity is typed in (Pcs for "Box of 12 Pcs") --}}
     <select name="lines[{{ $i }}][item_id]" data-line-item aria-label="Item" class="h-10 w-full min-w-48 rounded-lg border border-input bg-background px-3 text-sm">
       <option value="">Select item</option>
@@ -21,10 +34,45 @@
           @selected(($row['item_id'] ?? '') == $item->id)>{{ $item->name }}</option>
       @endforeach
     </select>
+    @if($po || $so)
+      {{-- e.g. "PO: 40 Box left of 100" / "SO: 40 Box left of 100" (filled by the script) --}}
+      <p data-line-po-note class="mt-1 text-xs text-muted-foreground"></p>
+    @endif
     @error("lines.$i.item_id")
       <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
     @enderror
   </td>
+
+  @if($po || $so)
+  <td class="px-2 py-2 align-top">
+    <textarea
+      name="lines[{{ $i }}][specification]"
+      data-line-spec
+      rows="1"
+      maxlength="1000"
+      aria-label="Specification"
+      placeholder="Brand, size, model ..."
+      class="min-h-10 w-full min-w-40 rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">{{ $row['specification'] ?? '' }}</textarea>
+    @error("lines.$i.specification")
+      <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+    @enderror
+  </td>
+
+  {{-- What is different from the PO, e.g. another brand came (typed here, never filled from the PO) --}}
+  <td class="px-2 py-2 align-top">
+    <textarea
+      name="lines[{{ $i }}][remark]"
+      data-line-remark
+      rows="1"
+      maxlength="500"
+      aria-label="Remark"
+      placeholder="e.g. Different brand came"
+      class="min-h-10 w-full min-w-40 rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">{{ $row['remark'] ?? '' }}</textarea>
+    @error("lines.$i.remark")
+      <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+    @enderror
+  </td>
+  @endif
 
   <td class="px-2 py-2 align-top">
     <select name="lines[{{ $i }}][godown_id]" aria-label="Godown" class="h-10 w-full min-w-40 rounded-lg border border-input bg-background px-3 text-sm">

@@ -26,6 +26,7 @@
               ['label' => 'Unit',           'icon' => 'scale',      'url' => route('units.index'),            'add' => route('units.create')],
               ['label' => 'Godown',         'icon' => 'building-2', 'url' => route('godowns.index'),          'add' => route('godowns.create')],
           ]],
+          ['label' => 'Terms & Conditions', 'icon' => 'check-check', 'url' => route('terms.index'), 'add' => route('terms.create')],
           ['label' => 'User Master', 'icon' => 'user-cog', 'children' => [
               ['label' => 'Users',      'icon' => 'users',       'url' => route('users')],
               ['label' => 'Department', 'icon' => 'users-round', 'url' => route('department')],
@@ -46,14 +47,16 @@
           ]],
           ['label' => 'Inventory Vouchers', 'icon' => 'layers', 'children' => [
               ['label' => 'Material Inward',  'icon' => 'download',     'url' => route('material-inward-register'), 'add' => route('material-inward')],
-              ['label' => 'Material Outward', 'icon' => 'upload',       'url' => route('material-outward')],
+              ['label' => 'Material Outward', 'icon' => 'upload',       'url' => route('material-outward-register'), 'add' => route('material-outward')],
               ['label' => 'Godown Transfer',  'icon' => 'repeat',       'url' => route('godown-transfer')],
               ['label' => 'Physical Stock',   'icon' => 'square-check', 'url' => route('physical-stock')],
           ]],
           ['label' => 'Commercial Vouchers', 'icon' => 'file-text', 'children' => [
-              ['label' => 'Purchase Order', 'icon' => 'file-text',   'url' => route('purchase-order')],
+              ['label' => 'Purchase Order', 'icon' => 'file-text',   'url' => route('purchase-orders.index'), 'add' => route('purchase-orders.create')],
+              ['label' => 'Work Order',     'icon' => 'wrench',      'url' => route('work-orders.index'), 'add' => route('work-orders.create')],
               ['label' => 'Rate Card',      'icon' => 'credit-card', 'url' => route('rate-card')],
-              ['label' => 'Quotation',      'icon' => 'scroll-text', 'url' => route('quotation')],
+              ['label' => 'Quotation',      'icon' => 'scroll-text', 'url' => route('quotations.index'), 'add' => route('quotations.create')],
+              ['label' => 'Sales Order',    'icon' => 'file-spreadsheet', 'url' => route('sales-orders.index'), 'add' => route('sales-orders.create')],
           ]],
       ],
       'Reports' => [
@@ -73,10 +76,7 @@
           ['label' => 'Attendance',    'icon' => 'users',     'url' => route('attendance')],
           ['label' => 'Leave',         'icon' => 'calendar',  'url' => route('leave')],
       ],
-      'Account' => [
-          ['label' => 'Profile',  'icon' => 'user',     'url' => route('profile')],
-          ['label' => 'Settings', 'icon' => 'settings', 'url' => route('settings')],
-      ],
+      // Profile, Settings, Switch Company and Logout are in the header's profile menu (the letter, top right)
   ];
 @endphp
 
@@ -141,20 +141,6 @@
               @endisset
             @endforeach
 
-            @if ($section == 'Account')
-              {{-- Switch Company + Logout: only on mobile (mobile-only in public/css/custom.css),
-                   because on bigger screens they are already in the header --}}
-              @if(\App\Models\Company::where('user_id', session('user_id'))->count() >= 2)
-                <li class="mobile-only"><a href="{{ route('select-company') }}" class="side-link"><i data-lucide="repeat"></i><span>Switch Company</span></a></li>
-              @endif
-
-              <li class="mobile-only">
-                <form action="{{ route('logout') }}" method="POST">
-                  @csrf
-                  <button type="submit" class="side-link text-destructive-text"><i data-lucide="log-out"></i><span>Logout</span></button>
-                </form>
-              </li>
-            @endif
           </ul>
         </div>
       @endforeach
@@ -209,6 +195,50 @@
       // Leaving one icon for another: mouseover of the next one moves the bubble
       nav.addEventListener('mouseout', function (e) {
         if (!e.relatedTarget || !e.relatedTarget.closest('.side-link')) hide();
+      });
+    })();
+
+    /*
+     * Big screens: picking a page in the sidebar folds it to icons only (the theme's own
+     * "sidebar-collapsed" rail), so the page gets more width but another page can still be picked
+     * from the icons. Saved the way the theme saves it (localStorage usermgmt-sidebar), so the next
+     * page opens folded. The menu button at the top left of the header (data-sidebar-toggle) opens /
+     * folds it again: it presses the theme's round collapse button, so its arrow stays right.
+     * Small screens keep their own drawer.
+     */
+    (function () {
+      var root = document.documentElement;
+      var desktop = window.matchMedia('(min-width: 1024px)');
+
+      // An older version hid the sidebar fully: that is not used any more
+      try {
+        localStorage.removeItem('usermgmt-sidebar-hidden');
+      } catch (e) {}
+
+      // The header (with the button) comes after the sidebar in layouts/app: wait for it
+      document.addEventListener('DOMContentLoaded', function () {
+        var toggle = document.querySelector('[data-sidebar-toggle]');
+        var collapse = document.querySelector('[data-sidebar-collapse]');
+        if (!toggle || !collapse) return;
+
+        toggle.addEventListener('click', function () {
+          collapse.click();
+        });
+      });
+
+      // A page link (not a menu heading, which only opens / closes its list)
+      document.querySelector('[data-sidebar]').addEventListener('click', function (e) {
+        var link = e.target.closest('a[href]');
+        if (!link || !desktop.matches || root.classList.contains('sidebar-collapsed')) return;
+        // Ctrl / middle click opens a new tab: this page stays as it is
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0 || link.target === '_blank') return;
+
+        root.classList.add('sidebar-collapsed');
+        try {
+          localStorage.setItem('usermgmt-sidebar', 'collapsed');
+        } catch (e) {
+          // Storage blocked (e.g. private window): it folds now, the next page opens open
+        }
       });
     })();
 

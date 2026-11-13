@@ -14,12 +14,31 @@
     <span class="status-badge {{ $entry->isVerified() ? 'verified' : 'not-verified' }}">{{ $entry->status }}</span>
   </div>
 
+  {{-- A sale made from a Sales Order (and its quotation) --}}
+  @if($entry->salesOrder)
+    <p class="mt-2 text-sm text-muted-foreground">
+      Made from Sales Order
+      <a href="{{ route('sales-orders.show', $entry->salesOrder->id) }}" class="font-medium text-primary-text underline">{{ $entry->salesOrder->docNo() }}</a>
+      @if($entry->salesOrder->quotation)
+        (Quotation <a href="{{ route('quotations.show', $entry->salesOrder->quotation->id) }}" class="font-medium text-primary-text underline">{{ $entry->salesOrder->quotation->docNo() }}</a>)
+      @endif
+    </p>
+  @endif
+
+  {{-- Error after "Make Sale" on an order that already has its sale --}}
+  @if(session('error'))
+    <p class="mt-2 text-sm text-destructive-text">{{ session('error') }}</p>
+  @endif
+
   {{-- A sale to / purchase from another company on this software (Incoming Vouchers) --}}
   @if($entry->sentTo)
     <p class="mt-2 text-sm text-muted-foreground">
       Sent to <span class="font-medium text-foreground">{{ $entry->sentTo->toCompany->company_name }}</span>:
       {{ ['Pending' => 'waiting for their OK', 'Accepted' => 'saved in their books', 'Rejected' => 'rejected by them (edit this sale to send it again)'][$entry->sentTo->status] }}
     </p>
+    @if($entry->sentTo->status == 'Rejected' && $entry->sentTo->reject_reason)
+      <p class="mt-1 text-sm text-destructive-text">Reason: {{ $entry->sentTo->reject_reason }}</p>
+    @endif
   @elseif($entry->receivedFrom)
     <p class="mt-2 text-sm text-muted-foreground">
       From <span class="font-medium text-foreground">{{ $entry->receivedFrom->fromCompany->company_name }}</span>'s sale {{ $entry->receivedFrom->sale_no }}
@@ -64,6 +83,27 @@
     </div>
     @endforeach
 
+    {{-- Sales / Purchase: the customer's / supplier's details as they were saved with the voucher --}}
+    @if(!empty($voucher['party']))
+      @foreach([
+        ($voucher['party'] == 'cr' ? 'Supplier Address' : 'Billing Address') => $entry->billing_address,
+        ($voucher['party'] == 'cr' ? 'Dispatch From' : 'Shipping Address') => $entry->shipping_address,
+      ] as $label => $value)
+      <div class="col-2">
+        <p class="text-xs text-muted-foreground">{{ $label }}</p>
+        <p class="mt-1 text-sm font-medium text-foreground">{{ $value ?: '-' }}</p>
+      </div>
+      @endforeach
+      <div>
+        <p class="text-xs text-muted-foreground">GSTIN</p>
+        <p class="mt-1 text-sm font-medium text-foreground">{{ $entry->party_gst_no ?: '-' }}</p>
+      </div>
+      <div>
+        <p class="text-xs text-muted-foreground">Place of Supply</p>
+        <p class="mt-1 text-sm font-medium text-foreground">{{ $entry->placeOfSupply->name ?? '-' }}</p>
+      </div>
+    @endif
+
     <div class="col-full">
       <p class="text-xs text-muted-foreground">Narration</p>
       <p class="mt-1 text-sm text-foreground" style="white-space: pre-line">{{ $entry->narration ?: '-' }}</p>
@@ -102,7 +142,9 @@
 
       <a href="{{ route($type . '-register') }}" class="rounded-lg border border-input px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent">
         List
+        
       </a>
+      
     </div>
   </div>
 

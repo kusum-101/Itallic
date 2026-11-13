@@ -38,7 +38,7 @@ class CredentialController extends Controller
 
         $user->save();
 
-        $request->session()->put('user_id', $user->id);
+        $this->startSession($request, $user);
 
         return redirect()->route('company');
     }
@@ -52,10 +52,8 @@ class CredentialController extends Controller
         // GST No. is checked and kept in capitals, without spaces around it
         $request->merge(['gst_number' => strtoupper(trim((string) $request->gst_number)) ?: null]);
 
-        // Same rules as editing a company (Company::formRules), plus the plan
-        $request->validate(array_merge(Company::formRules(), [
-            'plan' => 'required|string',
-        ]), Company::FORM_MESSAGES);
+        // Same rules as editing a company (Company::formRules)
+        $request->validate(Company::formRules(), Company::FORM_MESSAGES);
 
         // Company save
         $company = new Company();
@@ -114,8 +112,8 @@ class CredentialController extends Controller
 
         if ($user && Hash::check($request->password, $user->password)) {
 
-            // The user_id is saved in the session here
-            $request->session()->put('user_id', $user->id);
+            // A fresh session for this user (see startSession)
+            $this->startSession($request, $user);
 
             $companies = Company::where('user_id', $user->id)->get();
 
@@ -144,6 +142,18 @@ public function company()
     }
 
     return view('credential.company-register', compact('user'));
+}
+
+/**
+ * Log this user in with a fresh session. The session id is changed (so an id
+ * known before login is useless), and the company / financial year of whoever
+ * used this browser before is dropped, so this user can never open their company.
+ */
+private function startSession(Request $request, User $user)
+{
+    $request->session()->regenerate();
+    $request->session()->forget(['company_id', 'financial_year']);
+    $request->session()->put('user_id', $user->id);
 }
 
 public function logout(Request $request)
