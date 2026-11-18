@@ -28,9 +28,9 @@
           ]],
           ['label' => 'Terms & Conditions', 'icon' => 'check-check', 'url' => route('terms.index'), 'add' => route('terms.create')],
           ['label' => 'User Master', 'icon' => 'user-cog', 'children' => [
-              ['label' => 'Users',      'icon' => 'users',       'url' => route('users')],
-              ['label' => 'Department', 'icon' => 'users-round', 'url' => route('department')],
-              ['label' => 'Position',   'icon' => 'user',        'url' => route('position')],
+              ['label' => 'Users',      'icon' => 'users',       'url' => route('users.index'), 'add' => route('users.create')],
+              ['label' => 'Department', 'icon' => 'users-round', 'url' => route('departments.index'), 'add' => route('departments.create')],
+              ['label' => 'Position',   'icon' => 'user',        'url' => route('positions.index'),   'add' => route('positions.create')],
           ]],
       ],
       'Vouchers' => [
@@ -78,6 +78,39 @@
       ],
       // Profile, Settings, Switch Company and Logout are in the header's profile menu (the letter, top right)
   ];
+
+  // Only the pages this user may open in this company (User Master modules, App\Support\Access):
+  // a link they can't open goes, then a sub-menu or section left with no links
+  // A list they can't View but can Add to (e.g. Add only for ledgers): the link opens the Add page.
+  // The + goes when they can't Add.
+  $allowed = function ($link) {
+      $canAdd = isset($link['add']) && \App\Support\Access::allowsUrl($link['add']);
+
+      if (!\App\Support\Access::allowsUrl($link['url'])) {
+          return $canAdd ? array_merge(array_diff_key($link, ['add' => 1]), ['url' => $link['add']]) : null;
+      }
+
+      return $canAdd ? $link : array_diff_key($link, ['add' => 1]);
+  };
+
+  foreach ($menu as $section => $links) {
+      foreach ($links as $i => $link) {
+          if (isset($link['children'])) {
+              $link['children'] = array_values(array_filter(array_map($allowed, $link['children'])));
+              $links[$i] = $link['children'] ? $link : null;
+          } else {
+              $links[$i] = $allowed($link);
+          }
+      }
+
+      $menu[$section] = array_values(array_filter($links));
+
+      if (!$menu[$section]) {
+          unset($menu[$section]);
+      }
+  }
+
+  $showDashboard = \App\Support\Access::allows('dashboard');
 @endphp
 
 <aside
@@ -108,9 +141,11 @@
 
     <!-- Nav (the side-* classes are in public/css/custom.css) -->
     <nav class="flex-1 space-y-3 overflow-y-auto px-2 py-3" data-nav>
+      @if($showDashboard)
       <ul>
         @include('components.sidebar-link', ['link' => ['label' => 'Dashboard', 'icon' => 'layout-dashboard', 'url' => route('dashboardUser')]])
       </ul>
+      @endif
 
       @foreach ($menu as $section => $links)
         <div>

@@ -66,6 +66,17 @@
     @include('components.header')
 
     <main id="main-content" tabindex="-1" class="min-w-0 flex-1 p-4 sm:p-6">
+      {{-- A page this user has no module for (App\Http\Middleware\CheckModuleAccess sent them here) --}}
+      @if(session('access_error'))
+      <div class="mb-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--destructive) 10%, transparent)">
+        <p class="text-sm text-destructive-text">{{ session('access_error') }}</p>
+      </div>
+      @endif
+      @if(session('access_success'))
+      <div class="mb-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--success) 10%, transparent)">
+        <p class="text-sm text-success-text">{{ session('access_success') }}</p>
+      </div>
+      @endif
       @yield('content')
     </main>
 
@@ -479,6 +490,41 @@
       });
     })();
   </script>
+
+  @php($deniedUrls = \App\Support\Access::deniedUrlPatterns())
+  @if($deniedUrls)
+  <!-- A "user" (User Master) without Add / Edit / Delete of a module: take away the links and buttons
+       for it on this page (a list's Add, a row's Edit / Delete). CheckModuleAccess stops the URL anyway. -->
+  <script>
+    (function () {
+      var denied = @json($deniedUrls).map(function (p) { return { method: p[0], regex: new RegExp(p[1]) }; });
+
+      function isDenied(url, method) {
+        if (!url) return false;
+        var link = new URL(url, location.href);
+        if (link.origin !== location.origin) return false;
+        return denied.some(function (p) { return p.method === method && p.regex.test(link.pathname); });
+      }
+
+      function tidy(root) {
+        // Page links (Add, Edit, a register's "new" button)
+        root.querySelectorAll('a[href]').forEach(function (a) {
+          if (!a.closest('[data-nav]') && isDenied(a.getAttribute('href'), 'GET')) a.remove();
+        });
+        // Delete buttons (open a confirm box with data-url) and delete forms
+        root.querySelectorAll('[data-url]').forEach(function (el) {
+          if (el.tagName !== 'SELECT' && el.tagName !== 'INPUT' && isDenied(el.dataset.url, 'DELETE')) el.remove();
+        });
+        root.querySelectorAll('form').forEach(function (form) {
+          var method = form.querySelector('input[name="_method"]');
+          if (method && method.value.toUpperCase() === 'DELETE' && isDenied(form.getAttribute('action'), 'DELETE')) form.remove();
+        });
+      }
+
+      tidy(document);
+    })();
+  </script>
+  @endif
 
   @stack('scripts')
 </body>

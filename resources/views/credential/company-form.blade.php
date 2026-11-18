@@ -25,9 +25,10 @@
         'company_name'   => ['Company Name', 'text', 'Enter your company name', true, $company?->company_name],
         'company_email'  => ['Company Email', 'email', 'Enter your company email', true, $company?->company_email],
         'company_mobile' => ['Company Mobile No.', 'tel', 'Enter your company mobile number', true, $company?->company_phone_no],
-        'pan_number'     => ['PAN Number', 'text', 'Enter PAN Number', true, $company?->pan],
-        'gst_number'     => ['GST Number', 'text', 'e.g. 09AATCM5105A1ZL', false, $company?->gst],
     ];
+    // Yes / No questions: a new company starts as GST registered, not MSME
+    $isGst = (string) old('is_gst', $company ? (int) $company->is_gst : 1);
+    $isMsme = (string) old('is_msme', $company ? (int) $company->is_msme : 0);
     $placeFields = [
         'city'     => ['City', 'Enter city name'],
         'state'    => ['State', 'Enter state name'],
@@ -48,12 +49,70 @@
       @error($name)
         <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
       @enderror
-      {{-- Sales from other companies on this software reach this company by its GST No. --}}
-      @if($name == 'gst_number' && $company)
-        <p class="mt-1 text-xs text-muted-foreground">Companies that sell to you on this software find you by this GST No.</p>
-      @endif
     </div>
   @endforeach
+
+  <!-- GST: Yes shows the GST No., which fills PAN and State -->
+  <div>
+    <span class="block text-sm font-medium text-foreground">GST Registered? <span class="text-destructive-text">*</span></span>
+    <div class="yes-no mt-1.5">
+      <label><input type="radio" name="is_gst" value="1" @checked($isGst === '1') class="accent-primary"> Yes</label>
+      <label><input type="radio" name="is_gst" value="0" @checked($isGst !== '1') class="accent-primary"> No</label>
+    </div>
+  </div>
+
+  <div id="gst-box" @if($isGst !== '1') hidden @endif>
+    <label for="gst_number" class="block text-sm font-medium text-foreground">GST Number <span class="text-destructive-text">*</span></label>
+    <input type="text" id="gst_number" name="gst_number" value="{{ old('gst_number', $company?->gst) }}" maxlength="15"
+      placeholder="e.g. 09AATCM5105A1ZL" autocomplete="off" class="field-input mt-1.5 uppercase">
+    @error('gst_number')
+      <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+    @enderror
+    {{-- Filled by the script below as the GST No. is typed --}}
+    <p id="gst-note" class="mt-1 text-xs text-muted-foreground">
+      {{ $company ? 'Companies that sell to you on this software find you by this GST No.' : 'PAN Number and State fill in from the GST No.' }}
+    </p>
+  </div>
+
+  <div>
+    <label for="pan_number" class="block text-sm font-medium text-foreground">PAN Number <span class="text-destructive-text">*</span></label>
+    <input type="text" id="pan_number" name="pan_number" value="{{ old('pan_number', $company?->pan) }}" required maxlength="10"
+      placeholder="Enter PAN Number" class="field-input mt-1.5 uppercase">
+    @error('pan_number')
+      <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+    @enderror
+  </div>
+
+  <!-- MSME: Yes shows the Udyam No. and the category -->
+  <div>
+    <span class="block text-sm font-medium text-foreground">MSME Registered? <span class="text-destructive-text">*</span></span>
+    <div class="yes-no mt-1.5">
+      <label><input type="radio" name="is_msme" value="1" @checked($isMsme === '1') class="accent-primary"> Yes</label>
+      <label><input type="radio" name="is_msme" value="0" @checked($isMsme !== '1') class="accent-primary"> No</label>
+    </div>
+  </div>
+
+  <div class="msme-box" @if($isMsme !== '1') hidden @endif>
+    <label for="msme_no" class="block text-sm font-medium text-foreground">MSME No. (Udyam) <span class="text-destructive-text">*</span></label>
+    <input type="text" id="msme_no" name="msme_no" value="{{ old('msme_no', $company?->msme_no) }}" maxlength="19"
+      placeholder="e.g. UDYAM-UP-00-0000000" autocomplete="off" class="field-input mt-1.5 uppercase">
+    @error('msme_no')
+      <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+    @enderror
+  </div>
+
+  <div class="msme-box" @if($isMsme !== '1') hidden @endif>
+    <label for="msme_category" class="block text-sm font-medium text-foreground">MSME Category <span class="text-destructive-text">*</span></label>
+    <select id="msme_category" name="msme_category" class="field-input mt-1.5">
+      <option value="">Select category</option>
+      @foreach (\App\Models\Company::MSME_CATEGORIES as $value => $label)
+        <option value="{{ $value }}" @selected(old('msme_category', $company?->msme_category) == $value)>{{ $label }}</option>
+      @endforeach
+    </select>
+    @error('msme_category')
+      <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+    @enderror
+  </div>
 
   <!-- Address section -->
   <div class="auth-section col-full">Address</div>
@@ -87,3 +146,77 @@
     @endif
   </div>
 </form>
+
+<script>
+  (function () {
+    var form = document.currentScript.previousElementSibling;
+    var gstBox = document.getElementById('gst-box');
+    var gstInput = document.getElementById('gst_number');
+    var gstNote = document.getElementById('gst-note');
+    var noteText = gstNote.textContent.trim();
+    var panInput = document.getElementById('pan_number');
+    var stateInput = document.getElementById('state');
+    var msmeBoxes = form.querySelectorAll('.msme-box');
+
+    // GST state code (first 2 digits) -> state name, from Company::GST_STATES
+    var gstStates = @json(\App\Models\Company::GST_STATES);
+    var gstFormat = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+    var chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+    // The last character of a GST No. is a check character worked out from the first 14
+    // (same sum as Company::gstCheckDigitOk), so most typing mistakes show up at once
+    function checkDigitOk(gst) {
+      var sum = 0;
+      for (var i = 0; i < 14; i++) {
+        var product = chars.indexOf(gst[i]) * (i % 2 ? 2 : 1);
+        sum += Math.floor(product / 36) + product % 36;
+      }
+      return gst[14] === chars[(36 - sum % 36) % 36];
+    }
+
+    function showNote(text, isError) {
+      gstNote.textContent = text;
+      gstNote.className = 'mt-1 text-xs ' + (isError ? 'text-destructive-text' : 'text-muted-foreground');
+    }
+
+    // A full, valid GST No. fills PAN and State; a wrong one says so
+    function readGst() {
+      var gst = gstInput.value.trim().toUpperCase();
+
+      if (gst.length < 15) {
+        showNote(noteText, false);
+        return;
+      }
+      if (!gstFormat.test(gst) || !checkDigitOk(gst)) {
+        showNote('This GST No. isn\'t valid. Check it for a typing mistake.', true);
+        return;
+      }
+
+      panInput.value = gst.substring(2, 12);
+      var state = gstStates[gst.substring(0, 2)];
+      if (state) {
+        stateInput.value = state;
+      }
+      showNote('PAN ' + gst.substring(2, 12) + (state ? ' and State ' + state : '') + ' filled from the GST No.', false);
+    }
+
+    // Yes shows the number box(es) and makes them required; No hides them
+    function toggle(name, boxes, required) {
+      var yes = form.querySelector('input[name="' + name + '"]:checked').value === '1';
+      boxes.forEach(function (box) { box.hidden = !yes; });
+      required.forEach(function (input) { input.required = yes; });
+    }
+
+    function toggleGst() { toggle('is_gst', [gstBox], [gstInput]); }
+    function toggleMsme() {
+      toggle('is_msme', msmeBoxes, [document.getElementById('msme_no'), document.getElementById('msme_category')]);
+    }
+
+    form.querySelectorAll('input[name="is_gst"]').forEach(function (r) { r.addEventListener('change', toggleGst); });
+    form.querySelectorAll('input[name="is_msme"]').forEach(function (r) { r.addEventListener('change', toggleMsme); });
+    gstInput.addEventListener('input', readGst);
+
+    toggleGst();
+    toggleMsme();
+  })();
+</script>

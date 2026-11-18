@@ -20,9 +20,20 @@ class User extends Authenticatable
      */
     protected $fillable = [
         'name',
+        'mobile',
         'email',
+        'department',
+        'role',
+        'company_name',
         'password',
     ];
+
+    // The companies this user works in: the ones they made (role owner) and the ones
+    // User Master added them to (admin / user)
+    public function companies()
+    {
+        return $this->belongsToMany(Company::class)->withPivot('role', 'permissions')->withTimestamps();
+    }
 
     /**
      * The attributes that should be hidden for serialization.

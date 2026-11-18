@@ -2,7 +2,8 @@
   // Get this user's companies, so we can show the "Switch Company"
   // link only when there is more than one. $currentCompany comes
   // from the view composer in AppServiceProvider.
-  $headerCompanies = \App\Models\Company::where('user_id', session('user_id'))->get();
+  // (the ones they made and the ones User Master added them to)
+  $headerCompanies = \App\Models\Company::whereHas('users', fn ($query) => $query->where('users.id', session('user_id')))->get();
 
   // The years the financial year menu offers (App\Support\FinancialYear)
   $yearOptions = session('company_id') ? \App\Support\FinancialYear::options(session('company_id')) : [];
@@ -125,7 +126,9 @@
           <p class="truncate text-xs text-muted-foreground">{{ $user->email ?? '' }}</p>
         </div>
         <a href="{{ route('profile') }}" class="head-menu-item"><i data-lucide="user"></i> Profile</a>
-        <a href="{{ route('company-setting') }}" class="head-menu-item"><i data-lucide="building-2"></i> Company Setting</a>
+        @if(\App\Support\Access::isOwner())
+          <a href="{{ route('company-setting') }}" class="head-menu-item"><i data-lucide="building-2"></i> Company Setting</a>
+        @endif
         <a href="{{ route('settings') }}" class="head-menu-item"><i data-lucide="settings"></i> Settings</a>
         @if($headerCompanies->count() >= 2)
           <a href="{{ route('select-company') }}" class="head-menu-item"><i data-lucide="repeat"></i> Switch Company</a>

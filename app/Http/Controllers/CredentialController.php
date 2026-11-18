@@ -9,6 +9,7 @@ use App\Models\Address;
 use App\Models\Godown;
 use App\Models\Group;
 use App\Models\Unit;
+use App\Support\Access;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Session;
 
@@ -49,23 +50,20 @@ class CredentialController extends Controller
             return redirect()->route('login');
         }
 
-        // GST No. is checked and kept in capitals, without spaces around it
-        $request->merge(['gst_number' => strtoupper(trim((string) $request->gst_number)) ?: null]);
+        // GST No., PAN and MSME No. in capitals; no numbers kept when not GST / MSME registered
+        Company::tidyForm($request);
 
         // Same rules as editing a company (Company::formRules)
         $request->validate(Company::formRules(), Company::FORM_MESSAGES);
 
         // Company save
-        $company = new Company();
-
-        $company->company_name = $request->company_name;
-        $company->company_email = $request->company_email;
-        $company->company_phone_no = $request->company_mobile;
-        $company->pan = $request->pan_number;
-        $company->gst = $request->gst_number;
+        $company = new Company(Company::formValues($request));
         $company->user_id = session('user_id');
 
         $company->save();
+
+        // The maker is the company's owner (User Master: everything, and the only one who can change the company)
+        $company->users()->attach(session('user_id'), ['role' => 'owner']);
 
         // Give this new company its default set of groups (Tally's standard chart of groups)
         Group::seedDefaults($company->id);
@@ -94,7 +92,7 @@ class CredentialController extends Controller
 
 
         // Count how many companies this user has now
-        $totalCompanies = Company::where('user_id', session('user_id'))->count();
+        $totalCompanies = User::find(session('user_id'))->companies()->count();
 
         if ($totalCompanies == 1) {
             // This is the user's first company, go straight into it
@@ -115,7 +113,8 @@ class CredentialController extends Controller
             // A fresh session for this user (see startSession)
             $this->startSession($request, $user);
 
-            $companies = Company::where('user_id', $user->id)->get();
+            // The companies they made and the ones User Master added them to
+            $companies = $user->companies()->get();
 
             if ($companies->count() == 0) {
                 return redirect()->route('company');
@@ -124,7 +123,8 @@ class CredentialController extends Controller
             if ($companies->count() == 1) {
                 session(['company_id' => $companies->first()->id]);
 
-                return redirect()->route('dashboardUser');
+                // The dashboard, or a user without it: their first module
+                return redirect(Access::homeUrl());
             }
 
             return redirect()->route('select-company');

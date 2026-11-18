@@ -1,0 +1,154 @@
+@extends('layouts.app')
+
+{{-- Department / Position list ($type = departments / positions, $config = NameMasterController::TYPES[$type]) --}}
+@section('title', $config['plural'])
+
+@section('content')
+
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <div class="flex items-center gap-2">
+        @include('components.back', ['url' => route('users.index')])
+        <h1 class="text-xl font-bold tracking-tight text-foreground">{{ $config['plural'] }}</h1>
+      </div>
+      <p class="mt-0.5 text-sm text-muted-foreground">Total : {{ $rows->count() }}</p>
+    </div>
+  </div>
+
+  @if(session('success'))
+  <div class="mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--success) 10%, transparent)">
+    <p class="text-sm text-success-text">{{ session('success') }}</p>
+  </div>
+  @endif
+
+  @if(session('error'))
+  <div class="mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--destructive) 10%, transparent)">
+    <p class="text-sm text-destructive-text">{{ session('error') }}</p>
+  </div>
+  @endif
+
+  <form action="{{ route("$type.index") }}" method="GET" class="mt-4 flex flex-nowrap items-center gap-2 overflow-x-auto list-toolbar">
+    <input
+      type="text"
+      name="search"
+      value="{{ request('search') }}"
+      placeholder="{{ $config['label'] }} name"
+      class="h-10 w-56 shrink-0 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">
+
+    <button type="submit" class="h-10 shrink-0 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+      Search
+    </button>
+    <a href="{{ route("$type.index") }}" class="flex h-10 shrink-0 items-center rounded-lg border border-input px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+      Reset
+    </a>
+    <a href="{{ route("$type.create") }}" class="flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+      <i data-lucide="plus" class="size-4"></i> Add
+    </a>
+  </form>
+
+  <div class="list-table overflow-x-auto">
+    <table class="chart-table w-full text-sm">
+
+      <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+        <tr>
+          <th class="px-4 py-3 text-start font-semibold">S.No.</th>
+          <th class="px-4 py-3 text-start font-semibold">{{ $config['label'] }}</th>
+          <th class="px-4 py-3 text-start font-semibold">Users</th>
+          <th class="px-4 py-3 text-start font-semibold">Created Date</th>
+          <th class="px-4 py-3 text-end font-semibold">Actions</th>
+        </tr>
+      </thead>
+
+      <tbody class="divide-y divide-border">
+        @forelse($rows as $row)
+        <tr>
+          <td class="px-4 py-3 text-muted-foreground">{{ $loop->iteration }}</td>
+          <td class="px-4 py-3 font-medium text-foreground">{{ $row->name }}</td>
+          <td class="px-4 py-3 text-muted-foreground">{{ $userCounts[$row->name] ?? 0 }}</td>
+          <td class="px-4 py-3 text-muted-foreground">{{ $row->created_at->format('d-m-Y h:i A') }}</td>
+          <td class="px-4 py-3">
+            <div class="row-actions">
+              <a href="{{ route("$type.edit", $row->id) }}" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent">
+                <i data-lucide="pencil" class="size-4"></i> Edit
+              </a>
+              <button type="button"
+                data-delete-name
+                data-url="{{ route("$type.destroy", $row->id) }}"
+                data-name="{{ $row->name }}"
+                class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-destructive-text transition-colors hover:bg-accent">
+                <i data-lucide="trash-2" class="size-4"></i> Delete
+              </button>
+            </div>
+          </td>
+        </tr>
+        @empty
+        <tr>
+          <td colspan="5" class="px-4 py-8 text-center text-muted-foreground">No {{ strtolower($config['plural']) }} found.</td>
+        </tr>
+        @endforelse
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Delete warning popup -->
+  <div id="delete-name-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-name-title">
+    <form id="delete-name-form" method="POST" class="w-full max-w-md rounded-xl border border-border bg-card p-6 text-foreground shadow-lg">
+      @csrf
+      @method('DELETE')
+
+      <div class="flex items-start gap-3">
+        <div class="flex size-10 shrink-0 items-center justify-center rounded-full text-destructive-text" style="background: color-mix(in oklch, var(--destructive) 12%, transparent)">
+          <i data-lucide="triangle-alert" class="size-5"></i>
+        </div>
+        <div>
+          <h2 id="delete-name-title" class="text-lg font-semibold">Delete {{ $config['label'] }}?</h2>
+          <p class="mt-1 text-sm text-muted-foreground">
+            Are you sure you want to delete <span id="delete-name-name" class="font-medium text-foreground"></span>?
+          </p>
+        </div>
+      </div>
+
+      <div class="mt-6 flex justify-end gap-2">
+        <button type="button" data-delete-name-cancel class="h-10 rounded-lg border border-input bg-background px-4 text-sm font-medium transition-colors hover:bg-accent">
+          Cancel
+        </button>
+        <button type="submit" class="h-10 rounded-lg bg-destructive px-4 text-sm font-medium text-white">
+          Delete
+        </button>
+      </div>
+    </form>
+  </div>
+
+@endsection
+
+@push('scripts')
+<script>
+  (function() {
+    var modal = document.getElementById("delete-name-modal");
+    var form = document.getElementById("delete-name-form");
+    var nameEl = document.getElementById("delete-name-name");
+
+    function closeModal() {
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    document.addEventListener("click", function(e) {
+      var btn = e.target.closest("[data-delete-name]");
+      if (btn) {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        form.action = btn.dataset.url;
+        nameEl.textContent = '"' + btn.dataset.name + '"';
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+        return;
+      }
+      if (e.target.closest("[data-delete-name-cancel]") || e.target === modal) closeModal();
+    });
+
+    document.addEventListener("keydown", function(e) {
+      if (e.key === "Escape") closeModal();
+    });
+  })();
+</script>
+@endpush

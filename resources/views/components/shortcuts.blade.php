@@ -48,6 +48,12 @@
       ],
   ];
 
+  // A page this user has no module for (User Master) is left out, like in the sidebar
+  foreach ($shortcutGroups as $group => $shortcuts) {
+      $shortcutGroups[$group] = array_values(array_filter($shortcuts,
+          fn ($shortcut) => !isset($shortcut['url']) || \App\Support\Access::allowsUrl($shortcut['url'])));
+  }
+
   // The ones the script runs (Enter, Ctrl + K and Esc are handled elsewhere)
   $runnable = collect($shortcutGroups)->flatten(1)
       ->filter(fn ($shortcut) => isset($shortcut['url']) || isset($shortcut['action']))

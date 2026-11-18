@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\Company;
 use App\Models\Address;
 use Illuminate\Support\Facades\DB;
+use App\Support\Access;
 use App\Support\FinancialYear;
 use Illuminate\Validation\Rule;
 
@@ -61,21 +62,15 @@ class CompanyController extends Controller
 
         $company = $this->findOwn($id, $user);
 
-        // GST No. is checked and kept in capitals, without spaces around it
-        $request->merge(['gst_number' => strtoupper(trim((string) $request->gst_number)) ?: null]);
+        // GST No., PAN and MSME No. in capitals; no numbers kept when not GST / MSME registered
+        Company::tidyForm($request);
 
         $request->validate(Company::formRules($company), Company::FORM_MESSAGES);
 
         $oldGst = $company->gst;
 
         DB::transaction(function () use ($request, $company) {
-            $company->update([
-                'company_name'     => $request->company_name,
-                'company_email'    => $request->company_email,
-                'company_phone_no' => $request->company_mobile,
-                'pan'              => $request->pan_number,
-                'gst'              => $request->gst_number,
-            ]);
+            $company->update(Company::formValues($request));
 
             // A company made before addresses were saved has none yet
             Address::updateOrCreate(
@@ -117,7 +112,8 @@ class CompanyController extends Controller
             return redirect()->route('login');
         }
 
-        $companies = Company::where('user_id', $user->id)->get();
+        // The companies they made and the ones User Master added them to
+        $companies = $user->companies()->get();
 
         return view('company.select-company', compact('companies'));
     }
@@ -131,8 +127,8 @@ class CompanyController extends Controller
             return redirect()->route('login');
         }
 
-        // Find the company by id AND user_id, so another user's company id cannot be opened
-        $company = Company::where('id', $id)->where('user_id', $user->id)->first();
+        // Only a company this user works in (company_user), so another company's id cannot be opened
+        $company = $user->companies()->where('companies.id', $id)->first();
 
         if (!$company) {
             return redirect()->route('select-company');
@@ -142,7 +138,8 @@ class CompanyController extends Controller
         session(['company_id' => $company->id]);
         session()->forget('financial_year');
 
-        return redirect()->route('dashboardUser');
+        // The dashboard, or a user without it: their first module
+        return redirect(Access::homeUrl());
     }
 
     // Financial year menu in the header: work in another year (registers, dashboard and new vouchers follow it)

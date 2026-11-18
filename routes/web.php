@@ -14,6 +14,8 @@ use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\TermController;
+use App\Http\Controllers\NameMasterController;
+use App\Http\Controllers\UserController;
 use App\Http\Controllers\Voucher\IncomingPurchaseController;
 use App\Http\Controllers\Voucher\PurchaseOrderController;
 use App\Http\Controllers\Voucher\QuotationController;
@@ -29,7 +31,7 @@ Route::view('/', 'home')->name('home');
 Route::view('/register', 'credential.user-register');
 Route::post('/register',[CredentialController::class, 'register'] );
 Route::get('/company', [CredentialController::class, 'company'])->name('company');
-Route::post('/company/register', [CredentialController::class, 'registerCompany']);
+Route::post('/company/register', [CredentialController::class, 'registerCompany'])->name('company.register');
 Route::view('/login', 'credential.user-login')->name('login');
 Route::post('/login', [CredentialController::class, 'login']);
 Route::get('/dashboard-user', [DashboardController::class, 'index'])->name('dashboardUser');
@@ -130,6 +132,26 @@ Route::get('/terms/export', [TermController::class, 'export'])->name('terms.expo
 Route::get('/terms/options', [TermController::class, 'options'])->name('terms.options');
 Route::resource('terms', TermController::class)->except('show')->parameters(['terms' => 'id']);
 
+// User Master (owner / admin only): the current company's users, their role and the modules they may open
+// users.index, users.create, users.store, users.edit, users.update, users.destroy
+Route::resource('users', UserController::class)->except('show')->parameters(['users' => 'id']);
+
+// Department and Position masters (one controller, "type" says which): departments.index, .create, .store,
+// .edit, .update, .destroy and the same for positions. The Add / Edit User form picks from them.
+foreach (array_keys(NameMasterController::TYPES) as $type) {
+    Route::controller(NameMasterController::class)->prefix($type)->name("$type.")->group(function () use ($type) {
+        Route::get('/', 'index')->name('index')->defaults('type', $type);
+        Route::get('/create', 'create')->name('create')->defaults('type', $type);
+        Route::post('/', 'store')->name('store')->defaults('type', $type);
+        Route::get('/{id}/edit', 'edit')->whereNumber('id')->name('edit')->defaults('type', $type);
+        Route::put('/{id}', 'update')->whereNumber('id')->name('update')->defaults('type', $type);
+        Route::delete('/{id}', 'destroy')->whereNumber('id')->name('destroy')->defaults('type', $type);
+    });
+}
+// Old placeholder links
+Route::permanentRedirect('/department', '/departments');
+Route::permanentRedirect('/position', '/positions');
+
 // Quotations: quotations.index (list), .create, .store, .show (print view), .edit, .update, .destroy
 Route::resource('quotations', QuotationController::class)->parameters(['quotations' => 'id']);
 // A quotation's Before Completion Document (kept on the private disk, so it is opened through the controller)
@@ -169,7 +191,6 @@ Route::get('/physical-stock', [StockVoucherController::class, 'physicalStock'])-
 foreach ([
     // masters
     'shipping-address', 'billing-address',
-    'users', 'department', 'position',
     // vouchers
     'credit-note-register', 'cheque-register',
     'godown-transfer',

@@ -796,6 +796,22 @@ html.sidebar-collapsed [data-nav] > div {
   color: var(--foreground);
 }
 
+/* Yes / No radio buttons of a form question (GST Registered?), as tall as a text box */
+.yes-no {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  min-height: 2.5rem;
+  font-size: 0.875rem;
+}
+
+.yes-no label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+
 /* A text box / dropdown, same as the app's fields */
 .field-input {
   display: block;
@@ -2087,4 +2103,47 @@ div:has(> .page-back) + p {
   .qt-bottom {
     gap: 1rem;
   }
+}
+
+/* ===== User Master: what a user can do (resources/views/user/user.blade.php) =====
+   One card per section, a row per module, a column per action (View / Add / Edit / Delete). */
+.perm-card {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow-x: auto;
+}
+
+.perm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.perm-table th,
+.perm-table td {
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.perm-table th:first-child,
+.perm-table td:first-child {
+  text-align: start;
+  width: 100%;
+}
+
+.perm-table thead th {
+  background: color-mix(in oklch, var(--muted) 50%, transparent);
+  font-weight: 600;
+}
+
+.perm-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.perm-table input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  vertical-align: middle;
 }
