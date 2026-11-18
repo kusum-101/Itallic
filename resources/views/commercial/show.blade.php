@@ -101,7 +101,7 @@
     @elseif($isSalesOrder && $record->status != 'Cancelled')
       <a href="{{ route('sales', ['sales_order' => $record->id]) }}" class="green">Make Sale →</a>
     @endif
-    <button type="button" class="primary" onclick="window.print()">Print / Save PDF</button>
+    <button type="button" class="primary" onclick="window.print()">Print / PDF</button>
   </div>
 
   @foreach(['success' => '#1d9a55', 'error' => '#c23b3b'] as $kind => $color)

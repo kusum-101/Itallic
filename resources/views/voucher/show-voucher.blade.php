@@ -54,7 +54,7 @@
 
   <!-- Success message (after Verify / Unverify) -->
   @if(session('success'))
-  <div class="mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--success) 10%, transparent)">
+  <div class="no-print mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--success) 10%, transparent)">
     <p class="text-sm text-success-text">{{ session('success') }}</p>
   </div>
   @endif
@@ -68,8 +68,6 @@
       $voucher['label'] . ' Date'   => $entry->date->format('d-m-Y'),
       'Financial Year'              => $entry->financial_year,
       'Reference'                   => $entry->reference,
-      'Debit Account (Dr)'          => $entry->drLedger->name,
-      'Credit Account (Cr)'         => $entry->crLedger->name,
       'Bill No'                     => $entry->bill_no ?: '-',
       'Quote Amount'                => $entry->quote_amount === null ? '-' : number_format($entry->quote_amount, 2),
       $voucher['label'] . ' Amount' => number_format($entry->amount, 2),
@@ -82,6 +80,50 @@
       <p class="mt-1 text-sm font-medium text-foreground">{{ $value }}</p>
     </div>
     @endforeach
+
+    {{-- Every Dr / Cr row (a voucher saved before the rows existed: its Debit and Credit ledger) --}}
+    @php
+      $rows = $entry->entries->isNotEmpty()
+        ? $entry->entries->map(fn ($row) => ['name' => $row->ledger->name ?? '-', 'side' => $row->side, 'amount' => $row->amount])
+        : collect([
+            ['name' => $entry->drLedger->name, 'side' => 'Dr', 'amount' => $entry->amount],
+            ['name' => $entry->crLedger->name, 'side' => 'Cr', 'amount' => $entry->amount],
+          ]);
+    @endphp
+    <div class="col-full">
+      <p class="text-xs text-muted-foreground">Accounts</p>
+      <div class="pv-table-wrap mt-1">
+        <table class="pv-table pv-table-rows">
+          <thead>
+            <tr>
+              <th class="pv-col-no">#</th>
+              <th>Account</th>
+              <th class="pv-col-type">Dr / Cr</th>
+              <th class="pv-col-amount">Debit</th>
+              <th class="pv-col-amount">Credit</th>
+            </tr>
+          </thead>
+          <tbody>
+            @foreach($rows as $row)
+            <tr>
+              <td class="pv-col-no">{{ $loop->iteration }}</td>
+              <td>{{ $row['name'] }}</td>
+              <td class="pv-col-type">{{ strtoupper($row['side']) }}</td>
+              <td class="pv-col-amount">{{ $row['side'] == 'Dr' ? number_format($row['amount'], 2) : '' }}</td>
+              <td class="pv-col-amount">{{ $row['side'] == 'Cr' ? number_format($row['amount'], 2) : '' }}</td>
+            </tr>
+            @endforeach
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="3" class="pv-col-amount">Total</td>
+              <td class="pv-col-amount">{{ number_format($rows->where('side', 'Dr')->sum('amount'), 2) }}</td>
+              <td class="pv-col-amount">{{ number_format($rows->where('side', 'Cr')->sum('amount'), 2) }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
 
     {{-- Sales / Purchase: the customer's / supplier's details as they were saved with the voucher --}}
     @if(!empty($voucher['party']))
@@ -126,12 +168,14 @@
     </div>
 
     <!-- A verified voucher is locked: Edit comes back after "Unverify" -->
-    <div class="col-full flex flex-wrap justify-center gap-2 pt-2">
+    <div class="no-print col-full flex flex-wrap justify-center gap-2 pt-2">
       @if(!$entry->isVerified())
       <a href="{{ route($type . '.edit', $entry->id) }}" class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
         Edit
       </a>
       @endif
+
+      @include('components.print-button')
 
       <form action="{{ route($type . '.verify', $entry->id) }}" method="POST">
         @csrf

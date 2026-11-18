@@ -16,7 +16,7 @@
 
   <!-- Success message (after Verify / Unverify) -->
   @if(session('success'))
-  <div class="mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--success) 10%, transparent)">
+  <div class="no-print mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--success) 10%, transparent)">
     <p class="text-sm text-success-text">{{ session('success') }}</p>
   </div>
   @endif
@@ -112,12 +112,14 @@
     </div>
 
     <!-- A verified voucher is locked: Edit comes back after "Unverify" -->
-    <div class="col-full flex flex-wrap justify-center gap-2 pt-2">
+    <div class="no-print col-full flex flex-wrap justify-center gap-2 pt-2">
       @if(!$entry->isVerified())
       <a href="{{ route($type . '.edit', $entry->id) }}" class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
         Edit
       </a>
       @endif
+
+      @include('components.print-button')
 
       <form action="{{ route($type . '.verify', $entry->id) }}" method="POST">
         @csrf

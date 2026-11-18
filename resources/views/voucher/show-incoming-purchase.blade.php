@@ -21,7 +21,7 @@
   </div>
 
   @if(session('error') || $errors->any())
-  <div class="mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--destructive) 10%, transparent)">
+  <div class="no-print mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--destructive) 10%, transparent)">
     <p class="text-sm text-destructive-text">{{ session('error') ?: $errors->first() }}</p>
   </div>
   @endif
@@ -91,59 +91,33 @@
       @endif
 
       @php
-        $controller = \App\Http\Controllers\Voucher\IncomingPurchaseController::class;
-
-        // Debit / Credit dropdown options of each voucher type, also used by the script below
-        $options = [];
-        foreach ($choices as $optionType => $choice) {
-          foreach (['dr', 'cr'] as $side) {
-            $list = $choice[$side]['ledgers']->map(fn ($ledger) => ['id' => (string) $ledger->id, 'name' => $ledger->name])->all();
-            if ($choice[$side]['purchase']) {
-              $list[] = ['id' => $controller::NEW_PURCHASE, 'name' => '+ New ledger: Purchase'];
-            }
-            if ($choice[$side]['supplier']) {
-              $list[] = ['id' => $controller::NEW_SUPPLIER, 'name' => '+ New ledger: ' . $seller->company_name];
-            }
-            $options[$optionType][$side] = $list;
-          }
-        }
-
-        // After a failed OK the form comes back with what was picked
-        $type = $entry->purchase ? $entry->purchase->type : old('voucher_type', $entry->defaults['type']);
-        $picked = [
-          'dr' => old('dr_ledger_id', $entry->defaults['by_type'][$type]['dr']),
-          'cr' => old('cr_ledger_id', $entry->defaults['by_type'][$type]['cr']),
-        ];
+        // What OK saves: the voucher type and accounts in Saved As (change them with Edit)
+        $type = $entry->purchase ? $entry->purchase->type : $entry->defaults['type'];
+        $picked = $entry->defaults['by_type'][$type];
       @endphp
 
-      <!-- How it is saved in your books. Changing the Voucher Type changes which ledgers each side lists -->
-      <form id="accept-form" action="{{ route('incoming-purchases.accept', $entry->id) }}" method="POST" style="display: contents">
+      <div class="col-2">
+        <p class="text-xs text-muted-foreground">Saved As (on OK)</p>
+        <p class="mt-1 text-sm font-medium text-foreground">{{ $entry->save_as }}</p>
+      </div>
+
+      {{-- OK: saves it as shown in Saved As --}}
+      <form id="accept-form" action="{{ route('incoming-purchases.accept', $entry->id) }}" method="POST" hidden>
         @csrf
-        <div>
-          <label for="voucher_type" class="text-xs text-muted-foreground">Save As (Voucher Type)</label>
-          <select id="voucher_type" name="voucher_type" @disabled($entry->purchase) class="mt-1 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
-            @foreach($choices as $optionType => $choice)
-              <option value="{{ $optionType }}" @selected($type == $optionType)>{{ $choice['label'] }}</option>
-            @endforeach
-          </select>
-        </div>
-        @foreach(['dr' => 'Debit Account (Dr)', 'cr' => 'Credit Account (Cr)'] as $side => $label)
-        <div>
-          <label for="{{ $side }}_ledger_id" class="text-xs text-muted-foreground">{{ $label }}</label>
-          <select id="{{ $side }}_ledger_id" name="{{ $side }}_ledger_id" class="mt-1 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
-            <option value="">Select</option>
-            @foreach($options[$type][$side] as $option)
-              <option value="{{ $option['id'] }}" @selected($picked[$side] == $option['id'])>{{ $option['name'] }}</option>
-            @endforeach
-          </select>
-        </div>
-        @endforeach
+        <input type="hidden" name="voucher_type" value="{{ $type }}">
+        <input type="hidden" name="dr_ledger_id" value="{{ $picked['dr'] }}">
+        <input type="hidden" name="cr_ledger_id" value="{{ $picked['cr'] }}">
       </form>
 
-      <div class="col-full flex flex-wrap justify-center gap-2 pt-2">
+      <div class="no-print col-full flex flex-wrap justify-center gap-2 pt-2">
         <button type="submit" form="accept-form" class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
           OK
         </button>
+        {{-- The whole form, filled from the sale: change the voucher type, accounts or details, then OK there --}}
+        <a href="{{ route('incoming-purchases.show', ['id' => $entry->id, 'form' => $type, 'dr' => $picked['dr'], 'cr' => $picked['cr']]) }}" class="inline-flex items-center gap-1.5 rounded-lg border border-input px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+          <i data-lucide="pencil" class="size-4"></i> Edit
+        </a>
+        @include('components.print-button')
         {{-- Asks for the reason first (voucher/reject-dialog) --}}
         <button type="button" data-reject-url="{{ route('incoming-purchases.reject', $entry->id) }}" data-sale-no="{{ $sale->voucher_no }}" class="rounded-lg border border-input px-4 py-2 text-sm font-medium text-destructive-text transition-colors hover:bg-accent">
           Reject
@@ -172,7 +146,8 @@
         </p>
       </div>
 
-      <div class="col-full flex flex-wrap justify-center gap-2 pt-2">
+      <div class="no-print col-full flex flex-wrap justify-center gap-2 pt-2">
+        @include('components.print-button')
         @if($entry->purchase && !$entry->handled_by)
         <form action="{{ route('incoming-purchases.dismiss', $entry->id) }}" method="POST">
           @csrf
@@ -205,7 +180,8 @@
       </div>
       @endif
 
-      <div class="col-full flex justify-center pt-2">
+      <div class="no-print col-full flex flex-wrap justify-center gap-2 pt-2">
+        @include('components.print-button')
         <a href="{{ route('incoming-purchases') }}" class="rounded-lg border border-input px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent">
           List
         </a>
@@ -219,32 +195,3 @@
   @endif
 
 @endsection
-
-@if($entry->status == 'Pending')
-@push('scripts')
-<script>
-  // Voucher Type changed: refill the Debit / Credit dropdowns with that type's ledgers,
-  // each starting on what OK would use for that type
-  (function() {
-    var options = @json($options);
-    var defaults = @json($entry->defaults['by_type']);
-    var typeSelect = document.getElementById("voucher_type");
-
-    function fill(side, type) {
-      var select = document.getElementById(side + "_ledger_id");
-      select.innerHTML = '<option value="">Select</option>';
-      options[type][side].forEach(function(option) {
-        var el = new Option(option.name, option.id);
-        el.selected = String(defaults[type][side]) === option.id;
-        select.add(el);
-      });
-    }
-
-    typeSelect.addEventListener("change", function() {
-      fill("dr", typeSelect.value);
-      fill("cr", typeSelect.value);
-    });
-  })();
-</script>
-@endpush
-@endif

@@ -217,7 +217,7 @@
       @enderror
     </div>
 
-    @include('stock-voucher.documents')
+    @include('components.documents-field', ['documents' => $entry?->documents, 'route' => $type . '.document'])
 
     <!-- Shown on Submit when something is missing (checked on screen before sending) -->
     <p id="outward-message" class="col-full text-sm text-destructive-text" hidden></p>

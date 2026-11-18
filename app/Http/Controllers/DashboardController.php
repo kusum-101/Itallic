@@ -92,10 +92,13 @@ class DashboardController extends Controller
     {
         $ledgerIds = $this->ledgerIds($companyId, ['Direct Expenses', 'Indirect Expenses']);
 
-        return (float) Voucher::where('company_id', $companyId)
-            ->where('financial_year', $financialYear)
-            ->whereIn('dr_ledger_id', $ledgerIds)
-            ->sum('amount');
+        // Every Dr row of an expense ledger (a voucher can have many rows)
+        return (float) \App\Models\VoucherEntry::join('vouchers', 'vouchers.id', '=', 'voucher_entries.voucher_id')
+            ->where('vouchers.company_id', $companyId)
+            ->where('vouchers.financial_year', $financialYear)
+            ->where('voucher_entries.side', 'Dr')
+            ->whereIn('voucher_entries.ledger_id', $ledgerIds)
+            ->sum('voucher_entries.amount');
     }
 
     /**
@@ -110,13 +113,11 @@ class DashboardController extends Controller
         $opening = Ledger::whereIn('id', $ledgerIds)->where('opening_type', 'Dr')->sum('opening_balance')
             - Ledger::whereIn('id', $ledgerIds)->where('opening_type', 'Cr')->sum('opening_balance');
 
-        $vouchers = Voucher::where('company_id', $companyId)
-            ->when($upTo, function ($query, $upTo) {
-                $query->where('date', '<=', $upTo);
-            });
+        // Every Dr / Cr row of these ledgers (a voucher can have many rows)
+        $totals = Voucher::ledgerTotals($companyId, $upTo ? fn ($query) => $query->where('vouchers.date', '<=', $upTo) : null);
 
-        $debited = (clone $vouchers)->whereIn('dr_ledger_id', $ledgerIds)->sum('amount');
-        $credited = (clone $vouchers)->whereIn('cr_ledger_id', $ledgerIds)->sum('amount');
+        $debited = array_sum(array_intersect_key($totals['dr'], array_flip($ledgerIds)));
+        $credited = array_sum(array_intersect_key($totals['cr'], array_flip($ledgerIds)));
 
         return round($opening + $debited - $credited, 2);
     }

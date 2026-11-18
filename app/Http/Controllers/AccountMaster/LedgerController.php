@@ -201,7 +201,8 @@ class LedgerController extends Controller
         $ledger = Ledger::where('company_id', $companyId)->findOrFail($id);
 
         // A ledger that is on the Debit or Credit side of any voucher has to stay
-        $used = Voucher::where('dr_ledger_id', $ledger->id)->orWhere('cr_ledger_id', $ledger->id)->exists();
+        $used = Voucher::where('dr_ledger_id', $ledger->id)->orWhere('cr_ledger_id', $ledger->id)->exists()
+            || \App\Models\VoucherEntry::where('ledger_id', $ledger->id)->exists();
 
         if ($used) {
             return redirect()->route('ledgers.index')->with('error', 'This ledger is used in vouchers, so it can\'t be deleted.');

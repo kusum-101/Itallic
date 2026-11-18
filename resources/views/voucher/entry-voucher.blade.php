@@ -10,8 +10,8 @@
          Sales:    Dr = Sundry Debtors (customer), Cr = Sales Accounts
          Purchase: Dr = Purchase Accounts,         Cr = Sundry Creditors (supplier)
        The other types use voucher.blade.php.
-       FRONTEND ONLY for now: the rows are not sent. On save the first Dr row's ledger and the
-       first Cr row's ledger fill dr_ledger_id / cr_ledger_id, and the amount is the Dr total.
+       Every row is saved (entries[i][ledger_id|side|amount], VoucherController::entryRows); the first Dr / Cr
+       row of each side's own groups is the main dr_ledger_id / cr_ledger_id, and the amount is the Dr total.
        Head is on screen only. pv-* classes: public/css/custom.css --}}
   @php
     // Sales made from a Sales Order (VoucherController::create / edit): the order, and what the form starts with
@@ -50,17 +50,7 @@
 
   {{-- Incoming sale: where it comes from, and what OK does --}}
   @if($incoming)
-  <div class="mt-3 rounded-lg border border-border px-4 py-2" style="background: color-mix(in oklch, var(--primary) 8%, transparent)">
-    <p class="text-sm text-foreground">
-      Sale <span class="font-semibold">{{ $incoming->sale->voucher_no }}</span> from <span class="font-semibold">{{ $incoming->fromCompany->company_name }}</span>.
-      @if($incoming->purchase)
-        The seller edited it after you saved it: OK updates {{ $incoming->purchase->voucher_no }}.
-      @else
-        Check the details and press OK to save it as a Purchase.
-        <a href="{{ route('incoming-purchases.show', ['id' => $incoming->id, 'details' => 1]) }}" class="text-primary-text underline">Save as another voucher type</a>
-      @endif
-    </p>
-  </div>
+    @include('voucher.incoming-notice')
   @endif
 
   @if(session('error'))
@@ -148,7 +138,9 @@
       data-dr-groups="{{ implode(' / ', $voucher['dr']) }}"
       data-cr-groups="{{ implode(' / ', $voucher['cr']) }}"
       {{-- Edit page: the saved voucher as its first row. From a Sales Order: the customer / Sales account row --}}
-      data-saved='@json($savedRow)'>
+      data-saved='@json($savedRow)'
+      {{-- The saved rows (Edit, or the form sent back after an error): one row each --}}
+      data-start='@json(array_values(old('entries') ?? ($entry ? $entry->entries->map(fn ($row) => ['ledger_id' => $row->ledger_id, 'side' => $row->side, 'amount' => (float) $row->amount])->all() : [])))'>
 
       <div class="pv-entry-bar">
         @foreach($entrySides as $side => $info)
@@ -223,7 +215,8 @@
         </table>
       </div>
 
-      {{-- Saved: filled from the rows by the script --}}
+      {{-- Saved: filled from the rows by the script. entries[i][ledger_id|side|amount]: every Dr / Cr part of every row --}}
+      <div data-entry-inputs></div>
       <input type="hidden" id="dr_ledger_id" name="dr_ledger_id" value="{{ old('dr_ledger_id', $entry?->dr_ledger_id) }}">
       <input type="hidden" id="cr_ledger_id" name="cr_ledger_id" value="{{ old('cr_ledger_id', $entry?->cr_ledger_id) }}">
     </div>
@@ -298,47 +291,11 @@
 
     <!-- Document Proof: pick files (more than once if needed), remove any with the cross -->
     <div class="col-full">
-      <p class="block text-sm font-medium text-foreground">Document Proof</p>
-      {{-- The real file input is hidden (sr-only), this label is the button that opens it --}}
-      <input type="file" id="documents" name="documents[]" multiple accept="image/*,.pdf" class="sr-only">
-      <label for="documents" class="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent">
-        <i data-lucide="paperclip" class="size-4"></i> Choose Files
-      </label>
-      <p class="mt-1 text-xs text-muted-foreground">Images or PDF, up to 2 MB each. You can pick more than once.</p>
-      <ul id="document-list" class="mt-3 flex flex-wrap gap-2"></ul>
-      @error('documents')
-        <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
-      @enderror
-      @error('documents.*')
-        <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
-      @enderror
+      @include('components.documents-field', ['label' => 'Document Proof', 'class' => '', 'documents' => $entry?->documents, 'route' => 'voucher-document'])
 
-      {{-- Edit page: the documents already saved. Tick "Remove" to delete one on Update --}}
-      @if($entry && $entry->documents->isNotEmpty())
-        <p class="mt-3 text-xs text-muted-foreground">Saved documents:</p>
-        <ul class="mt-1 flex flex-wrap gap-2">
-          @foreach($entry->documents as $document)
-          <li class="flex items-center gap-2 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground">
-            <a href="{{ route('voucher-document', $document->id) }}" target="_blank" class="max-w-xs truncate text-primary-text underline" title="{{ $document->original_name }}">{{ $document->original_name }}</a>
-            <label class="flex items-center gap-1 text-xs text-destructive-text">
-              <input type="checkbox" name="remove_documents[]" value="{{ $document->id }}" @checked(in_array($document->id, (array) old('remove_documents', [])))> Remove
-            </label>
-          </li>
-          @endforeach
-        </ul>
-      @endif
-
-      {{-- Incoming sale: the seller's documents, copied to the purchase on OK --}}
-      @if($incoming && !$incoming->purchase && $incoming->sale->documents->isNotEmpty())
-        <p class="mt-3 text-xs text-muted-foreground">From the sale (saved with the purchase on OK):</p>
-        <ul class="mt-1 flex flex-wrap gap-2">
-          @foreach($incoming->sale->documents as $document)
-          <li class="rounded-lg border border-input bg-background px-3 py-2 text-sm">
-            <a href="{{ route('incoming-purchases.document', [$incoming->id, $document->id]) }}" target="_blank" class="text-primary-text underline">{{ $document->original_name }}</a>
-            <span class="text-xs text-muted-foreground">{{ number_format($document->size / 1024) }} KB</span>
-          </li>
-          @endforeach
-        </ul>
+      {{-- Incoming sale: the seller's documents, copied to the voucher on OK --}}
+      @if($incoming)
+        @include('voucher.incoming-form-bits', ['part' => 'documents'])
       @endif
     </div>
 
@@ -346,16 +303,7 @@
 
     <div class="form-card-foot col-full">
       @if($incoming)
-      <button type="submit" id="voucher-submit" class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
-        OK
-      </button>
-      {{-- Asks for the reason first (voucher/reject-dialog) --}}
-      <button type="button" data-reject-url="{{ route('incoming-purchases.reject', $incoming->id) }}" data-sale-no="{{ $incoming->sale->voucher_no }}" class="rounded-lg border border-input px-4 py-2 text-sm font-medium text-destructive-text transition-colors hover:bg-accent">
-        Reject
-      </button>
-      <a href="{{ route('incoming-purchases') }}" class="rounded-lg border border-input px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent">
-        List
-      </a>
+        @include('voucher.incoming-form-bits', ['part' => 'buttons'])
       @else
       <button type="submit" id="voucher-submit" class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
         {{ $entry ? 'Update' : 'Submit' }}
@@ -378,7 +326,7 @@
 
 @push('scripts')
 <script>
-  // Dr / Cr rows (frontend only for now, the rows are not sent): pick a Debit and / or Credit ledger with
+  // Dr / Cr rows (saved as entries[i][...]): pick a Debit and / or Credit ledger with
   // its amount, Enter or + Add puts them as one row. Edit loads a row back into the bar, the bin removes it.
   // The rows fill the saved fields: dr_ledger_id = first Dr row's ledger, cr_ledger_id = first Cr row's
   // ledger, amount = Dr total.
@@ -622,8 +570,25 @@
       return found;
     }
 
-    // The saved fields: the rows' ledgers, and the Dr total as the amount
+    // The saved fields: every row (entries[i][...]), the rows' main ledgers, and the Dr total as the amount
     function sync() {
+      var inputs = card.querySelector("[data-entry-inputs]");
+      var count = 0;
+      inputs.innerHTML = "";
+      rows.forEach(function(row) {
+        sides.forEach(function(side) {
+          if (!row[side]) return;
+          [["ledger_id", row[side].id], ["side", side === "dr" ? "Dr" : "Cr"], ["amount", row[side].amount.toFixed(2)]].forEach(function(field) {
+            var input = document.createElement("input");
+            input.type = "hidden";
+            input.name = "entries[" + count + "][" + field[0] + "]";
+            input.value = field[1];
+            inputs.appendChild(input);
+          });
+          count++;
+        });
+      });
+
       sides.forEach(function(side) {
         bar[side].saved.value = rowLedger(side);
       });
@@ -683,9 +648,19 @@
       render();
     });
 
-    // Edit page: the saved voucher is the first row
+    // Edit page / sent back after an error: the saved rows, one row each. Else the saved voucher
+    // (or the Sales Order's customer / Sales account) is the first row
+    var start = JSON.parse(card.dataset.start || "[]");
     var saved = JSON.parse(card.dataset.saved || "null");
-    if (saved && saved.amount > 0) {
+    start.forEach(function(entry) {
+      var side = entry.side === "Dr" ? "dr" : "cr";
+      var amount = round(parseFloat(entry.amount) || 0);
+      if (!entry.ledger_id || !amount) return;
+      var row = {};
+      row[side] = { id: String(entry.ledger_id), name: ledgerName(side, entry.ledger_id), amount: amount };
+      rows.push(row);
+    });
+    if (!rows.length && saved && saved.amount > 0) {
       var first = {};
       sides.forEach(function(side) {
         if (saved[side]) first[side] = { id: String(saved[side]), name: ledgerName(side, saved[side]), amount: round(saved.amount) };

@@ -53,6 +53,9 @@ class VoucherController extends Controller
     // Rows shown on one page of the register
     private const PER_PAGE = 50;
 
+    // The Dr / Cr rows of the form being saved, checked by entryRows() (set in voucherData)
+    private array $entryRows = [];
+
     // Register page: all vouchers of this type for the current company, with filters
     public function index(Request $request)
     {
@@ -165,7 +168,7 @@ class VoucherController extends Controller
         }
 
         return view($this->formView($type), array_merge(
-            compact('user', 'type', 'voucher', 'entry', 'drLedgers', 'crLedgers', 'nextNo', 'salesOrder', 'prefill') + ['taxLedgers' => $this->taxLedgers($companyId, $voucher)],
+            compact('user', 'type', 'voucher', 'entry', 'drLedgers', 'crLedgers', 'nextNo', 'salesOrder', 'prefill') + ['taxLedgers' => $this->taxLedgers($companyId, $voucher), 'allLedgers' => $this->allLedgers($companyId, $voucher)],
             $this->partyView($companyId, $voucher, $drLedgers, $crLedgers)
         ));
     }
@@ -247,6 +250,7 @@ class VoucherController extends Controller
                 'created_by'     => session('user_id'),
             ]));
 
+            $entry->saveEntries($this->entryRows);
             $this->saveDocuments($request, $entry);
 
             // The Sales Order is done once its sale is made
@@ -279,7 +283,7 @@ class VoucherController extends Controller
         $type = $this->type();
         $voucher = self::TYPES[$type];
 
-        $entry = $this->findVoucher($id)->load('drLedger', 'crLedger', 'placeOfSupply', 'salesOrder', 'documents', 'creator', 'verifier', 'sentTo.toCompany', 'receivedFrom.fromCompany', 'receivedFrom.sale');
+        $entry = $this->findVoucher($id)->load('drLedger', 'crLedger', 'entries.ledger', 'placeOfSupply', 'salesOrder', 'documents', 'creator', 'verifier', 'sentTo.toCompany', 'receivedFrom.fromCompany', 'receivedFrom.sale');
 
         return view('voucher.show-voucher', compact('user', 'type', 'voucher', 'entry'));
     }
@@ -297,7 +301,7 @@ class VoucherController extends Controller
         $type = $this->type();
         $voucher = self::TYPES[$type];
 
-        $entry = $this->findVoucher($id)->load('documents', 'salesOrder');
+        $entry = $this->findVoucher($id)->load('documents', 'salesOrder', 'entries');
 
         if ($entry->isVerified()) {
             return redirect()->route($type . '-register')->with('error', $this->lockedMessage($entry));
@@ -307,7 +311,7 @@ class VoucherController extends Controller
         $crLedgers = $this->ledgersUnder($companyId, $voucher['cr']);
 
         return view($this->formView($type), array_merge(
-            compact('user', 'type', 'voucher', 'entry', 'drLedgers', 'crLedgers') + ['salesOrder' => $entry->salesOrder, 'prefill' => null, 'taxLedgers' => $this->taxLedgers($companyId, $voucher)],
+            compact('user', 'type', 'voucher', 'entry', 'drLedgers', 'crLedgers') + ['salesOrder' => $entry->salesOrder, 'prefill' => null, 'taxLedgers' => $this->taxLedgers($companyId, $voucher), 'allLedgers' => $this->allLedgers($companyId, $voucher)],
             $this->partyView($companyId, $voucher, $drLedgers, $crLedgers)
         ));
     }
@@ -341,6 +345,7 @@ class VoucherController extends Controller
 
             $entry->documents()->whereIn('id', $removed->pluck('id'))->delete();
 
+            $entry->saveEntries($this->entryRows);
             $this->saveDocuments($request, $entry);
 
             // The buyer company gets the edited sale again
@@ -457,11 +462,9 @@ class VoucherController extends Controller
             ->when($request->voucher_no, function ($query, $voucherNo) {
                 $query->where('voucher_no', 'like', "%{$voucherNo}%");
             })
-            // A voucher shows up when this ledger is on its Debit or Credit side
+            // A voucher shows up when this ledger is in any of its Dr / Cr rows
             ->when($request->ledger, function ($query, $ledgerId) {
-                $query->where(function ($query) use ($ledgerId) {
-                    $query->where('dr_ledger_id', $ledgerId)->orWhere('cr_ledger_id', $ledgerId);
-                });
+                $query->whereHas('entries', fn ($entries) => $entries->where('ledger_id', $ledgerId));
             })
             ->when($request->bill_no, function ($query, $billNo) {
                 $query->where('bill_no', 'like', "%{$billNo}%");
@@ -487,13 +490,11 @@ class VoucherController extends Controller
     {
         $voucher = self::TYPES[$type];
 
-        $drIds = $this->ledgersUnder($companyId, $voucher['dr'])->pluck('id')->all();
-        $crIds = $this->ledgersUnder($companyId, $voucher['cr'])->pluck('id')->all();
+        // The Dr / Cr rows first: they give the main Debit / Credit ledger and the amount checked below
+        $this->entryRows = $this->entryRows($request, $type, $companyId);
 
         $request->validate([
             'date'         => 'required|date',
-            'dr_ledger_id' => ['required', Rule::in($drIds)],
-            'cr_ledger_id' => ['required', Rule::in($crIds), 'different:dr_ledger_id'],
             'reference'    => ['required', Rule::in(self::REFERENCES)],
             'bill_no'      => 'nullable|string|max:100',
             // 9999999999999.99 is the biggest amount the columns can hold
@@ -505,18 +506,14 @@ class VoucherController extends Controller
             'shipping_address_id' => 'nullable|string|max:20',
             'place_of_supply_id'  => 'nullable|integer|exists:states,id',
             'documents'    => 'nullable|array|max:10',
-            // 2 MB: the server (php.ini upload_max_filesize) doesn't take bigger files
-            'documents.*'  => 'file|mimes:jpg,jpeg,png,webp,pdf|max:2048',
+            // 1 MB, to keep storage small. Photos are made smaller in the browser before upload
+            // (components/documents-field), so only a big PDF should hit this.
+            'documents.*'  => 'file|mimes:jpg,jpeg,png,webp,pdf|max:1024',
         ], [
-            'dr_ledger_id.required'  => 'Please select the Debit Account.',
-            'dr_ledger_id.in'        => 'This ledger can\'t be used as the Debit Account here.',
-            'cr_ledger_id.required'  => 'Please select the Credit Account.',
-            'cr_ledger_id.in'        => 'This ledger can\'t be used as the Credit Account here.',
-            'cr_ledger_id.different' => 'Debit and Credit Account can\'t be the same ledger.',
             'documents.max'          => 'You can attach up to 10 documents at a time.',
             'documents.*.mimes'      => 'Documents must be images (jpg, png, webp) or PDF.',
-            'documents.*.max'        => 'Each document must be 2 MB or smaller.',
-            'documents.*.file'       => 'A document could not be uploaded. Each one must be 2 MB or smaller.',
+            'documents.*.max'        => 'Each document must be 1 MB or smaller.',
+            'documents.*.file'       => 'A document could not be uploaded. Each one must be 1 MB or smaller.',
         ]);
 
         $quoteAmount = $request->filled('quote_amount') ? round($request->quote_amount, 2) : null;
@@ -534,6 +531,99 @@ class VoucherController extends Controller
             'due_amount'   => max(($quoteAmount ?? 0) - $amount, 0),
             'narration'    => $request->narration,
         ], $this->partyFields($request, $voucher, $entry, $companyId));
+    }
+
+    /**
+     * The Dr / Cr rows of the form, checked: entries[i][ledger_id], [side] (Dr / Cr), [amount].
+     *   - a voucher has at least one Dr and one Cr row, and the Dr total = the Cr total
+     *   - Sales / Purchase (types with a 'party'): each side only its own ledgers (and Duties & Taxes on the
+     *     'tax' side); the other types: any ledger of the company on either side (Dr / Cr is picked per row)
+     *   - a row on each side has to be a ledger of that side's groups (TYPES), e.g. a Payment needs a Bank /
+     *     Cash ledger on the Credit side. The first such row is the voucher's main Debit / Credit ledger.
+     * The main ledgers and the Dr total go into the request (dr_ledger_id, cr_ledger_id, amount), so the
+     * rest of the save works as before. Returns the rows to save (Voucher::saveEntries).
+     */
+    private function entryRows(Request $request, $type, $companyId)
+    {
+        $voucher = self::TYPES[$type];
+
+        $request->validate([
+            'entries'             => 'required|array|min:2|max:100',
+            'entries.*.ledger_id' => 'required|integer',
+            'entries.*.side'      => ['required', Rule::in(['Dr', 'Cr'])],
+            'entries.*.amount'    => 'required|numeric|min:0.01|max:9999999999999.99',
+        ], [
+            'entries.required'   => 'Add the Debit / Credit rows.',
+            'entries.min'        => 'Add at least one Debit and one Credit row.',
+            'entries.max'        => 'A voucher can have up to 100 rows.',
+            'entries.*.*'        => 'Every row needs a ledger, Dr / Cr and an amount above 0.',
+        ]);
+
+        $sideIds = [
+            'Dr' => $this->ledgersUnder($companyId, $voucher['dr'])->pluck('id')->all(),
+            'Cr' => $this->ledgersUnder($companyId, $voucher['cr'])->pluck('id')->all(),
+        ];
+
+        if (!empty($voucher['party'])) {
+            $allowed = $sideIds;
+            if (!empty($voucher['tax'])) {
+                $side = ucfirst($voucher['tax']);
+                $allowed[$side] = array_merge($allowed[$side], $this->taxLedgers($companyId, $voucher)['ledgers']->pluck('id')->all());
+            }
+        } else {
+            $all = Ledger::where('company_id', $companyId)->pluck('id')->all();
+            $allowed = ['Dr' => $all, 'Cr' => $all];
+        }
+
+        $rows = [];
+        $totals = ['Dr' => 0, 'Cr' => 0];
+        $main = ['Dr' => null, 'Cr' => null];
+
+        foreach (array_values($request->input('entries')) as $row) {
+            $side = $row['side'];
+            $ledgerId = (int) $row['ledger_id'];
+            $amount = round($row['amount'], 2);
+
+            if (!in_array($ledgerId, $allowed[$side])) {
+                throw ValidationException::withMessages(['entries' => 'A ' . ($side == 'Dr' ? 'Debit' : 'Credit') . ' row has a ledger that can\'t be used there.']);
+            }
+
+            if ($main[$side] === null && in_array($ledgerId, $sideIds[$side])) {
+                $main[$side] = $ledgerId;
+            }
+
+            $totals[$side] += $amount;
+            $rows[] = ['ledger_id' => $ledgerId, 'side' => $side, 'amount' => $amount];
+        }
+
+        $dr = round($totals['Dr'], 2);
+        $cr = round($totals['Cr'], 2);
+
+        if (!$dr || !$cr) {
+            throw ValidationException::withMessages(['entries' => 'Add at least one Debit and one Credit row.']);
+        }
+
+        if ($dr != $cr) {
+            throw ValidationException::withMessages(['entries' => 'Debit total (' . number_format($dr, 2) . ') and Credit total (' . number_format($cr, 2) . ') must be the same.']);
+        }
+
+        foreach (['Dr' => 'Debit', 'Cr' => 'Credit'] as $side => $name) {
+            if ($main[$side] === null) {
+                throw ValidationException::withMessages(['entries' => 'Add a ' . $name . ' row with a ledger under ' . implode(' / ', $voucher[strtolower($side)]) . '.']);
+            }
+        }
+
+        // One ledger can't be on both sides
+        $drLedgers = array_column(array_filter($rows, fn ($row) => $row['side'] == 'Dr'), 'ledger_id');
+        $crLedgers = array_column(array_filter($rows, fn ($row) => $row['side'] == 'Cr'), 'ledger_id');
+
+        if (array_intersect($drLedgers, $crLedgers)) {
+            throw ValidationException::withMessages(['entries' => 'The same ledger can\'t be on both the Debit and the Credit side.']);
+        }
+
+        $request->merge(['dr_ledger_id' => $main['Dr'], 'cr_ledger_id' => $main['Cr'], 'amount' => $dr]);
+
+        return $rows;
     }
 
     /**
@@ -658,17 +748,14 @@ class VoucherController extends Controller
 
         $ledgers = $query->get();
 
-        // Current balance = opening balance + everything debited - everything credited (all voucher types)
-        $debited = Voucher::where('company_id', $companyId)->groupBy('dr_ledger_id')
-            ->selectRaw('dr_ledger_id, SUM(amount) as total')->pluck('total', 'dr_ledger_id');
-        $credited = Voucher::where('company_id', $companyId)->groupBy('cr_ledger_id')
-            ->selectRaw('cr_ledger_id, SUM(amount) as total')->pluck('total', 'cr_ledger_id');
+        // Current balance = opening balance + everything debited - everything credited (every Dr / Cr row of every voucher)
+        $totals = Voucher::ledgerTotals($companyId);
 
         foreach ($ledgers as $ledger) {
             // Dr balance is counted as plus, Cr balance as minus
             $balance = ($ledger->opening_type == 'Dr' ? 1 : -1) * $ledger->opening_balance
-                + ($debited[$ledger->id] ?? 0)
-                - ($credited[$ledger->id] ?? 0);
+                + ($totals['dr'][$ledger->id] ?? 0)
+                - ($totals['cr'][$ledger->id] ?? 0);
 
             $ledger->balance = number_format(abs($balance), 2) . ' ' . ($balance >= 0 ? 'Dr' : 'Cr');
         }
@@ -684,6 +771,13 @@ class VoucherController extends Controller
         }
 
         return ['side' => $voucher['tax'], 'ledgers' => $this->ledgersUnder($companyId, ['Duties & Taxes'])];
+    }
+
+    // Every ledger, with its balance, for the Dr / Cr rows of the account voucher form (voucher/entry-rows),
+    // where any ledger can go on either side. Sales / Purchase keep their own lists (entry-voucher): none here
+    public function allLedgers($companyId, array $voucher)
+    {
+        return empty($voucher['party']) ? $this->ledgersUnder($companyId, []) : collect();
     }
 
     // A voucher number: prefix / year / serial with 5 digits, e.g. Sl/26-27/00001

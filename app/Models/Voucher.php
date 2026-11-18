@@ -46,6 +46,57 @@ class Voucher extends Model
         return $this->belongsTo(Ledger::class, 'cr_ledger_id');
     }
 
+    // Every Dr / Cr row, in the order of the form (a voucher can have many: expense, GST, bank ...)
+    public function entries()
+    {
+        return $this->hasMany(VoucherEntry::class)->orderBy('position')->orderBy('id');
+    }
+
+    /**
+     * Save the Dr / Cr rows: [['ledger_id' => 5, 'side' => 'Dr', 'amount' => 100.00], ...].
+     * Without rows: one Dr row (dr_ledger_id) and one Cr row (cr_ledger_id), both of the amount.
+     */
+    public function saveEntries(?array $rows = null)
+    {
+        $rows ??= [
+            ['ledger_id' => $this->dr_ledger_id, 'side' => 'Dr', 'amount' => $this->amount],
+            ['ledger_id' => $this->cr_ledger_id, 'side' => 'Cr', 'amount' => $this->amount],
+        ];
+
+        $this->entries()->delete();
+
+        foreach (array_values($rows) as $position => $row) {
+            $this->entries()->create([
+                'ledger_id' => $row['ledger_id'],
+                'side'      => $row['side'],
+                'amount'    => $row['amount'],
+                'position'  => $position,
+            ]);
+        }
+    }
+
+    /**
+     * Everything debited and credited to each ledger of a company, from the Dr / Cr rows:
+     * ['dr' => [ledger_id => total], 'cr' => [ledger_id => total]]. $query can narrow the vouchers (e.g. a date).
+     */
+    public static function ledgerTotals($companyId, ?\Closure $query = null)
+    {
+        $totals = VoucherEntry::join('vouchers', 'vouchers.id', '=', 'voucher_entries.voucher_id')
+            ->where('vouchers.company_id', $companyId)
+            ->when($query, fn ($builder) => $query($builder))
+            ->groupBy('voucher_entries.ledger_id', 'voucher_entries.side')
+            ->selectRaw('voucher_entries.ledger_id, voucher_entries.side, SUM(voucher_entries.amount) as total')
+            ->get();
+
+        $result = ['dr' => [], 'cr' => []];
+
+        foreach ($totals as $row) {
+            $result[strtolower($row->side)][$row->ledger_id] = (float) $row->total;
+        }
+
+        return $result;
+    }
+
     // Sales: the Sales Order this sale was made from (if any)
     public function salesOrder()
     {

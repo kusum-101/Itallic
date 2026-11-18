@@ -413,9 +413,14 @@ abstract class CommercialController extends Controller
             'terms.*' => 'string|max:1000',
 
             'documents'   => 'nullable|array|max:10',
-            // 2 MB: the server (php.ini upload_max_filesize) doesn't take bigger files
-            'documents.*' => 'file|mimes:jpg,jpeg,png,webp,pdf|max:2048',
+            // 1 MB, to keep storage small. Photos are made smaller in the browser before upload
+            // (components/documents-field), so only a big PDF should hit this.
+            'documents.*' => 'file|mimes:jpg,jpeg,png,webp,pdf|max:1024',
         ], $this->extraRules($request, $companyId, $record)), $this->extraMessages() + [
+            'documents.max'              => 'You can attach up to 10 documents at a time.',
+            'documents.*.mimes'          => 'Documents must be images (jpg, png, webp) or PDF.',
+            'documents.*.max'            => 'Each document must be 1 MB or smaller.',
+            'documents.*.file'           => 'A document could not be uploaded. Each one must be 1 MB or smaller.',
             'client_ledger_id.required'  => 'Pick the ' . $doc['party'] . '.',
             'client_ledger_id.in'        => 'Pick a ' . $doc['partyShort'] . ' under ' . implode(' / ', $doc['partyGroups']) . '.',
             'lines.required'             => 'Add at least one line item.',

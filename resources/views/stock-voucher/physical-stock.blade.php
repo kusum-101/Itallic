@@ -46,6 +46,7 @@
       Only rows with a difference
     </label>
   </div>
+  
 
   <!-- Stock table (scrolls sideways when the columns don't fit) -->
   <div class="list-table overflow-x-auto">

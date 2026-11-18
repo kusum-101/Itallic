@@ -64,7 +64,7 @@ class IncomingPurchaseController extends Controller
             ->get();
 
         // How each pending sale is saved on OK (voucher type and Debit / Credit), so OK is the only click.
-        // To save it differently, the View page has the dropdowns.
+        // To save it differently (another voucher type, other accounts or details), use Edit.
         $choices = $this->choices($companyId);
 
         foreach ($pending as $entry) {
@@ -96,12 +96,18 @@ class IncomingPurchaseController extends Controller
             $choices = $this->choices($companyId);
             $entry->defaults = $this->defaults($entry, $choices);
 
-            // Saved as a Purchase (or about to be): the Purchase form, filled from the sale.
-            // ?details=1 (the "Change" link) keeps the page that can save it as another voucher type.
+            // How OK saves it, as text on the View page
+            $entry->save_as = $this->saveAs($entry, $choices);
+
+            // A voucher saved earlier keeps its type (its number has the type in it)
             $type = $entry->purchase ? $entry->purchase->type : $entry->defaults['type'];
 
-            if ($type == 'purchase' && !request()->boolean('details')) {
-                return $this->purchaseForm($user, $entry, $choices);
+            // Edit (?form=payment&dr=..&cr=..): that type's whole form, filled from the sale.
+            // Without ?form it is the View page: the sale, read only (and printable).
+            $form = request('form');
+
+            if (in_array($form, self::SAVE_AS, true) && (!$entry->purchase || $form == $type)) {
+                return $this->voucherForm($user, $entry, $choices, $form, request()->only('dr', 'cr'));
             }
         }
 
@@ -109,17 +115,17 @@ class IncomingPurchaseController extends Controller
     }
 
     /**
-     * A pending sale shown as the Purchase form (voucher/entry-voucher), filled with the sale and the
-     * accounts OK would use. Submit = OK, with whatever was changed on the form.
+     * A pending sale shown as the form of a voucher type in SAVE_AS (Purchase: voucher/entry-voucher,
+     * Journal / Payment: voucher/voucher), filled with the sale and the accounts OK would use
+     * ($picked: the Debit / Credit picked on the View page, if any). Submit = OK, with whatever was changed.
      */
-    private function purchaseForm(User $user, InterCompanyEntry $entry, $choices)
+    private function voucherForm(User $user, InterCompanyEntry $entry, $choices, $type, array $picked = [])
     {
         $sale = $entry->sale;
         $seller = $entry->fromCompany;
         $booked = $entry->purchase;
-        $type = 'purchase';
         $voucher = VoucherController::TYPES[$type];
-        $pick = $entry->defaults['by_type'][$type];
+        $pick = array_merge($entry->defaults['by_type'][$type], array_filter($picked, fn ($id) => $id !== null && $id !== ''));
 
         // The form's ledger lists, with the "new ledger" options OK can make. balance: shown under the dropdown
         $list = function ($side) use ($choices, $type, $seller) {
@@ -158,7 +164,8 @@ class IncomingPurchaseController extends Controller
         // Not a saved voucher on this form: the page is the Add form, sent to OK
         $entryVoucher = null;
 
-        return view('voucher.entry-voucher', [
+        // Same form as the voucher type's own Add / Edit page (VoucherController::formView)
+        return view(empty($voucher['party']) ? 'voucher.voucher' : 'voucher.entry-voucher', [
             'user'      => $user,
             'type'      => $type,
             'voucher'   => $voucher,
@@ -168,6 +175,9 @@ class IncomingPurchaseController extends Controller
             'nextNo'    => $nextNo,
             'prefill'   => $prefill,
             'incoming'  => $entry,
+            // Payment / Journal form: any ledger can go in a Dr / Cr row (voucher/entry-rows)
+            'allLedgers' => Ledger::where('company_id', $entry->to_company_id)->orderBy('name')->get()
+                ->map(fn ($ledger) => (object) ['id' => $ledger->id, 'name' => $ledger->name, 'balance' => null]),
         ]);
     }
 
@@ -240,12 +250,13 @@ class IncomingPurchaseController extends Controller
                 'amount'       => 'required|numeric|min:0.01|max:9999999999999.99',
                 'narration'    => 'nullable|string|max:1000',
                 'documents'    => 'nullable|array|max:10',
-                'documents.*'  => 'file|mimes:jpg,jpeg,png,webp,pdf|max:2048',
+                // 1 MB, same as every other form (components/documents-field)
+                'documents.*'  => 'file|mimes:jpg,jpeg,png,webp,pdf|max:1024',
             ], [
                 'documents.max'     => 'You can attach up to 10 documents at a time.',
                 'documents.*.mimes' => 'Documents must be images (jpg, png, webp) or PDF.',
-                'documents.*.max'   => 'Each document must be 2 MB or smaller.',
-                'documents.*.file'  => 'A document could not be uploaded. Each one must be 2 MB or smaller.',
+                'documents.*.max'   => 'Each document must be 1 MB or smaller.',
+                'documents.*.file'  => 'A document could not be uploaded. Each one must be 1 MB or smaller.',
             ]);
 
             // A purchase saved earlier keeps its number, which has its financial year in it
@@ -256,11 +267,14 @@ class IncomingPurchaseController extends Controller
             }
         }
 
+        // The Dr / Cr rows from the form (e.g. a GST row next to the purchase), checked here; saved below
+        $formRows = $fromForm && $request->filled('entries') ? $this->formRows($request, $companyId, $choice) : null;
+
         if ($booked && $booked->isVerified()) {
             return back()->with('error', $booked->voucher_no . ' is verified. Unverify it first, then OK the changed sale again.');
         }
 
-        $voucher = DB::transaction(function () use ($request, $companyId, $entry, $sale, $seller, $booked, $type, $fromForm) {
+        $voucher = DB::transaction(function () use ($request, $companyId, $entry, $sale, $seller, $booked, $type, $fromForm, $formRows) {
             // A second OK of the same sale (double click, or another user at the same moment) waits
             // here until the first one is saved, then finds it already handled and saves nothing
             if (!$this->stillPending($entry)) {
@@ -317,6 +331,14 @@ class IncomingPurchaseController extends Controller
 
                 $this->copyDocuments($sale, $voucher);
             }
+
+            // Its Dr / Cr rows: the form's (a "+ New ledger" there is the one just made above), else one Dr
+            // row and one Cr row of the amount
+            $made = [$request->dr_ledger_id => $data['dr_ledger_id'], $request->cr_ledger_id => $data['cr_ledger_id']];
+            $voucher->saveEntries($formRows === null ? null : array_map(function ($row) use (&$made, $companyId, $seller) {
+                $made[$row['ledger_id']] ??= $this->ledgerId($row['ledger_id'], $companyId, $seller);
+                return ['ledger_id' => $made[$row['ledger_id']], 'side' => $row['side'], 'amount' => $row['amount']];
+            }, $formRows));
 
             // Files added on the Purchase form
             foreach ($request->file('documents', []) as $file) {
@@ -515,6 +537,56 @@ class IncomingPurchaseController extends Controller
     }
 
     // Values a Debit / Credit dropdown may send: its ledgers, and the "new ledger" options it offers
+    /**
+     * The Dr / Cr rows sent by the voucher form (entries[i][ledger_id|side|amount]), checked:
+     * each ledger a ledger of this company or a "+ New ledger" option of that side, the Dr total =
+     * the Cr total = the Amount, and the main Debit / Credit ledgers among them.
+     */
+    private function formRows(Request $request, $companyId, array $choice)
+    {
+        $request->validate([
+            'entries'             => 'array|min:2|max:100',
+            'entries.*.ledger_id' => 'required|string|max:20',
+            'entries.*.side'      => ['required', Rule::in(['Dr', 'Cr'])],
+            'entries.*.amount'    => 'required|numeric|min:0.01|max:9999999999999.99',
+        ], [
+            'entries.*' => 'Add at least one Debit and one Credit row.',
+            'entries.*.*' => 'Every row needs a ledger, Dr / Cr and an amount above 0.',
+        ]);
+
+        $ledgers = Ledger::where('company_id', $companyId)->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $allowed = [
+            'Dr' => array_merge($ledgers, array_map('strval', $this->allowed($choice['dr']))),
+            'Cr' => array_merge($ledgers, array_map('strval', $this->allowed($choice['cr']))),
+        ];
+
+        $rows = [];
+        $totals = ['Dr' => 0, 'Cr' => 0];
+
+        foreach (array_values($request->input('entries')) as $row) {
+            if (!in_array((string) $row['ledger_id'], $allowed[$row['side']], true)) {
+                throw ValidationException::withMessages(['entries' => 'A row has a ledger that can\'t be used here.']);
+            }
+            $amount = round($row['amount'], 2);
+            $totals[$row['side']] += $amount;
+            $rows[] = ['ledger_id' => (string) $row['ledger_id'], 'side' => $row['side'], 'amount' => $amount];
+        }
+
+        $dr = round($totals['Dr'], 2);
+
+        if ($dr != round($totals['Cr'], 2) || $dr != round($request->amount, 2)) {
+            throw ValidationException::withMessages(['entries' => 'The Debit total, the Credit total and the Amount must be the same.']);
+        }
+
+        $sides = collect($rows)->groupBy('side')->map(fn ($side) => $side->pluck('ledger_id')->all());
+
+        if (!in_array((string) $request->dr_ledger_id, $sides['Dr'] ?? [], true) || !in_array((string) $request->cr_ledger_id, $sides['Cr'] ?? [], true)) {
+            throw ValidationException::withMessages(['entries' => 'The Debit and Credit Account must be among the rows.']);
+        }
+
+        return $rows;
+    }
+
     private function allowed($side)
     {
         $values = $side['ledgers']->pluck('id')->all();

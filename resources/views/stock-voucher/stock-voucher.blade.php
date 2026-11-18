@@ -225,7 +225,7 @@
       @enderror
     </div>
 
-    @include('stock-voucher.documents')
+    @include('components.documents-field', ['documents' => $entry?->documents, 'route' => $type . '.document'])
 
     <div class="form-card-foot col-full">
       <button type="submit" id="stock-voucher-submit" class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">

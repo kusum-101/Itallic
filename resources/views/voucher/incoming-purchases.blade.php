@@ -11,7 +11,7 @@
       <h1 class="text-xl font-bold tracking-tight text-foreground">Incoming Vouchers</h1>
     </div>
     <p class="mt-0.5 text-sm text-muted-foreground">
-      Sales other companies on this software made to you. OK saves one as shown under Saved As (a Purchase, unless you pick another voucher type on its View page).
+      Sales other companies on this software made to you. OK saves one as shown under Saved As (a Purchase, unless you pick another voucher type with Edit).
     </p>
   </div>
 
@@ -80,7 +80,8 @@
           {{-- What OK saves. To save it as another voucher type or with other accounts, use View --}}
           <td class="px-4 py-3 text-foreground">
             <div class="min-w-48">{{ $row->save_as }}</div>
-            <a href="{{ route('incoming-purchases.show', ['id' => $row->id, 'details' => 1]) }}" class="text-xs text-primary-text underline">Change</a>
+            {{-- Another voucher type, other accounts or details: the Edit form --}}
+            <a href="{{ route('incoming-purchases.show', ['id' => $row->id, 'form' => $row->defaults['type']]) }}" class="text-xs text-primary-text underline">Change</a>
           </td>
 
           <td class="px-4 py-3">
@@ -89,9 +90,13 @@
               <a href="{{ route('incoming-purchases.show', $row->id) }}" title="View" aria-label="View sale {{ $row->sale->voucher_no }}" class="flex h-10 items-center gap-1.5 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">
                 <i data-lucide="eye" class="size-4"></i> View
               </a>
+              @php $type = $row->defaults['type']; @endphp
+              {{-- The whole form of the type OK saves, filled from the sale, to change the details before OK --}}
+              <a href="{{ route('incoming-purchases.show', ['id' => $row->id, 'form' => $type, 'dr' => $row->defaults['by_type'][$type]['dr'], 'cr' => $row->defaults['by_type'][$type]['cr']]) }}" title="Edit" aria-label="Edit sale {{ $row->sale->voucher_no }}" class="flex h-10 items-center gap-1.5 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+                <i data-lucide="pencil" class="size-4"></i> Edit
+              </a>
               <form id="accept-{{ $row->id }}" action="{{ route('incoming-purchases.accept', $row->id) }}" method="POST">
                 @csrf
-                @php $type = $row->defaults['type']; @endphp
                 <input type="hidden" name="voucher_type" value="{{ $type }}">
                 <input type="hidden" name="dr_ledger_id" value="{{ $row->defaults['by_type'][$type]['dr'] }}">
                 <input type="hidden" name="cr_ledger_id" value="{{ $row->defaults['by_type'][$type]['cr'] }}">

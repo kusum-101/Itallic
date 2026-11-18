@@ -1,5 +1,6 @@
 {{-- Document list of a form, inside its <script>: needs a file input #documents and a list #document-list.
-     Used by voucher/form-scripts (account vouchers) and the Material Inward / Outward forms.
+     Used with components/documents-field: account vouchers (voucher/form-scripts), Material Inward /
+     Outward and the commercial form (Quotation, Sales / Purchase / Work Order).
      Optional, on the file input:
        data-compress   photos are made smaller in the browser before upload (JPEG, longest side 1600px)
        data-max-kb     a file still bigger than this is not added (a message says so)

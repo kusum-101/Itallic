@@ -241,29 +241,12 @@
     @endif
 
     {{-- Without Proforma: the 4th field of the Payment Terms row --}}
-    <div class="{{ $doc['proforma'] ? 'col-2' : '' }}">
-      <p class="{{ $label }}">{{ $doc['documentLabel'] }}</p>
-      <input type="file" id="before_documents" name="documents[]" multiple accept="image/*,.pdf" class="sr-only">
-      <label for="before_documents" class="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent">
-        <i data-lucide="paperclip" class="size-4"></i> Choose Files
-      </label>
-      <span id="before_documents_name" class="qt-file-name text-sm text-muted-foreground">No file chosen</span>
-      <p class="mt-1 text-xs text-muted-foreground">Images or PDF, up to 2 MB each.</p>
-
-      {{-- Edit page: the documents already saved. Tick "Remove" to delete one on Update --}}
-      @if($record && $record->documents->isNotEmpty())
-        <ul class="mt-2 flex flex-wrap gap-2">
-          @foreach($record->documents as $document)
-          <li class="flex items-center gap-2 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground">
-            <a href="{{ route($doc['documentRoute'], $document->id) }}" target="_blank" class="max-w-xs truncate text-primary-text underline" title="{{ $document->original_name }}">{{ $document->original_name }}</a>
-            <label class="flex items-center gap-1 text-xs text-destructive-text">
-              <input type="checkbox" name="remove_documents[]" value="{{ $document->id }}" @checked(in_array($document->id, (array) old('remove_documents', [])))> Remove
-            </label>
-          </li>
-          @endforeach
-        </ul>
-      @endif
-    </div>
+    @include('components.documents-field', [
+        'label'     => $doc['documentLabel'],
+        'class'     => $doc['proforma'] ? 'col-2' : '',
+        'documents' => $record?->documents,
+        'route'     => $doc['documentRoute'],
+    ])
 
     <!-- ===== Line Item (no names: the script sends the lines) ===== -->
     <div class="col-full qt-section" id="line-item">
@@ -448,6 +431,9 @@
 
 @push('scripts')
 <script>
+  {{-- First: its submit check (photos still being made smaller) must run before the one below that locks Submit --}}
+  @include('voucher.document-picker-script')
+
   (function() {
     var byId = function(id) { return document.getElementById(id); };
     var form = byId("quotation-form");
@@ -486,10 +472,6 @@
     }
     byId("quotation_date").addEventListener("change", limitCompletion);
     limitCompletion();
-
-    byId("before_documents").addEventListener("change", function() {
-      byId("before_documents_name").textContent = this.files.length ? Array.prototype.map.call(this.files, function(file) { return file.name; }).join(", ") : "No file chosen";
-    });
 
     // ===== Client Company: its billing / shipping addresses, and the Location (place of supply) =====
     var client = byId("client");
