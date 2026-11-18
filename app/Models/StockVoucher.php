@@ -43,6 +43,12 @@ class StockVoucher extends Model
         return $this->hasMany(StockVoucherLine::class);
     }
 
+    // Uploaded documents (challan, bill, ...)
+    public function documents()
+    {
+        return $this->hasMany(StockVoucherDocument::class);
+    }
+
     // The user who created this voucher
     public function creator()
     {

@@ -184,6 +184,11 @@ Route::get('/cities/{districtId}', [LocationController::class, 'cities'])->where
 // Material Inward form: the picked party's Purchase Orders that still have material to come (JSON, for the PO dropdown)
 Route::get('/material-inward/pending-pos', [StockVoucherController::class, 'pendingPos'])->name('material-inward.pending-pos');
 
+// A Material Inward / Outward document (kept on the private disk, so it is opened through the controller)
+foreach (array_keys(StockVoucherController::TYPES) as $type) {
+    Route::get("/$type/document/{id}", [StockVoucherController::class, 'document'])->whereNumber('id')->name("$type.document")->defaults('type', $type);
+}
+
 // Physical Stock: each godown's stock (Opening + Inward - Outward) and a box for the counted quantity (not saved yet)
 Route::get('/physical-stock', [StockVoucherController::class, 'physicalStock'])->name('physical-stock');
 

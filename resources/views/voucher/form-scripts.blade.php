@@ -1,72 +1,7 @@
 {{-- Scripts shared by the voucher forms (voucher.blade.php and entry-voucher.blade.php), inside their <script>:
      Document Proof list, no double save, and the draft kept in this tab. Needs a form #voucher-form,
      a file input #documents with a list #document-list, and $type / $entry. --}}
-  // Document Proof: keep every picked file in one list, so picking again adds
-  // to it instead of replacing it, and each file can be removed with its cross
-  (function() {
-    var fileInput = document.getElementById("documents");
-    var list = document.getElementById("document-list");
-    var files = [];
-
-    // Put our list back into the file input, so it is what the form sends
-    function syncInput() {
-      var transfer = new DataTransfer();
-      files.forEach(function(file) {
-        transfer.items.add(file);
-      });
-      fileInput.files = transfer.files;
-    }
-
-    function render() {
-      list.innerHTML = "";
-
-      files.forEach(function(file, index) {
-        var item = document.createElement("li");
-        item.className = "flex items-center gap-2 rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm text-foreground";
-
-        var name = document.createElement("span");
-        name.className = "max-w-xs truncate";
-        name.textContent = file.name;
-        name.title = file.name;
-
-        var size = document.createElement("span");
-        size.className = "text-xs text-muted-foreground";
-        size.textContent = (file.size / 1024).toFixed(0) + " KB";
-
-        var remove = document.createElement("button");
-        remove.type = "button";
-        remove.title = "Remove";
-        remove.setAttribute("aria-label", "Remove " + file.name);
-        remove.className = "rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-destructive-text";
-        // Plain SVG cross: lucide icons are only drawn once on page load
-        remove.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
-        remove.addEventListener("click", function() {
-          files.splice(index, 1);
-          syncInput();
-          render();
-        });
-
-        item.append(name, size, remove);
-        list.appendChild(item);
-      });
-    }
-
-    fileInput.addEventListener("change", function() {
-      Array.prototype.forEach.call(fileInput.files, function(file) {
-        // Skip a file that is already in the list
-        var exists = files.some(function(old) {
-          return old.name === file.name && old.size === file.size;
-        });
-
-        if (!exists) {
-          files.push(file);
-        }
-      });
-
-      syncInput();
-      render();
-    });
-  })();
+  @include('voucher.document-picker-script')
 
   // A double click on Submit must not save the voucher twice. A disabled button isn't sent,
   // so the one clicked (e.g. Save & Next) goes as a hidden field instead.

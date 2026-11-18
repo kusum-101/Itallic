@@ -30,7 +30,7 @@
        (stock-voucher/line-row). Saving checks that each godown has the stock (checkStock).
        data-enter-next (layouts/app): Enter moves to the next field instead of saving.
        data-keep-draft (layouts/app): what is typed stays after a page reload. --}}
-  <form id="stock-voucher-form" action="{{ $entry ? route($type . '.update', $entry->id) : route($type . '.store') }}" method="POST" data-enter-next data-keep-draft class="form-grid mt-4 form-card">
+  <form id="stock-voucher-form" action="{{ $entry ? route($type . '.update', $entry->id) : route($type . '.store') }}" method="POST" enctype="multipart/form-data" data-enter-next data-keep-draft class="form-grid mt-4 form-card">
     @csrf
     @if($entry)
       @method('PUT')
@@ -97,11 +97,11 @@
 
     <div class="col-2">
       <div class="flex items-center gap-1.5">
-        <label for="ledger_id" class="text-sm font-medium text-foreground">Party</label>
+        <label for="ledger_id" class="text-sm font-medium text-foreground">Party <span class="text-destructive-text">*</span></label>
         @include('components.add-new', ['route' => 'ledgers.create', 'title' => 'Add new ledger'])
       </div>
-      <select id="ledger_id" name="ledger_id" class="mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
-        <option value="">None</option>
+      <select id="ledger_id" name="ledger_id" required class="mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
+      <option value="">Select Party</option>
         @foreach($parties as $option)
           <option value="{{ $option->id }}" @selected(old('ledger_id', $entry?->ledger_id) == $option->id)>{{ $option->name }}</option>
         @endforeach
@@ -203,7 +203,7 @@
       </template>
     </div>
 
-    <div class="col-full">
+    <div class="col-2">
       <label for="narration" class="block text-sm font-medium text-foreground">Narration</label>
       <textarea
         id="narration"
@@ -216,6 +216,8 @@
         <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
       @enderror
     </div>
+
+    @include('stock-voucher.documents')
 
     <!-- Shown on Submit when something is missing (checked on screen before sending) -->
     <p id="outward-message" class="col-full text-sm text-destructive-text" hidden></p>
@@ -238,6 +240,9 @@
 
 @push('scripts')
 <script>
+  {{-- First: its submit check (photos still being made smaller) must run before the one below that locks Submit --}}
+  @include('voucher.document-picker-script')
+
   // Item rows: + Add / Remove a row, each row's unit, stock and Value, the Total, and the Sales Order
   (function() {
     var list = document.querySelector("[data-line-list]");

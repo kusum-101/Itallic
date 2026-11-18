@@ -10,6 +10,7 @@ use App\Models\Ledger;
 use App\Models\PurchaseOrder;
 use App\Models\SalesOrder;
 use App\Models\StockVoucher;
+use App\Models\StockVoucherDocument;
 use App\Models\StockVoucherLine;
 use App\Models\User;
 use App\Models\Voucher;
@@ -17,6 +18,7 @@ use App\Support\FinancialYear;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -434,7 +436,7 @@ class StockVoucherController extends Controller
         }
 
         // Voucher, its number and its rows are saved together: if one fails, nothing is saved
-        $entry = DB::transaction(function () use ($data, $lines, $type, $voucher, $companyId, $financialYear) {
+        $entry = DB::transaction(function () use ($request, $data, $lines, $type, $voucher, $companyId, $financialYear) {
             // Next serial of this type in this financial year. lockForUpdate makes a second
             // user saving at the same moment wait, so both can't get the same number.
             $serial = StockVoucher::where('company_id', $companyId)
@@ -454,6 +456,8 @@ class StockVoucherController extends Controller
             ]));
 
             $entry->lines()->createMany($lines);
+
+            $this->saveDocuments($request, $entry);
 
             // Its PO becomes Partially Received / Received; its Sales Order In Progress / Completed
             $this->refreshPurchaseOrderStatus($entry->purchase_order_id);
@@ -478,7 +482,7 @@ class StockVoucherController extends Controller
         $type = $this->type();
         $voucher = self::TYPES[$type];
 
-        $entry = $this->findVoucher($id)->load('party', 'purchaseOrder', 'salesOrder', 'lines.item.unit.firstUnit', 'lines.item.unit.secondUnit', 'lines.godown', 'creator', 'verifier');
+        $entry = $this->findVoucher($id)->load('party', 'purchaseOrder', 'salesOrder', 'lines.item.unit.firstUnit', 'lines.item.unit.secondUnit', 'lines.godown', 'documents', 'creator', 'verifier');
 
         return view('stock-voucher.show-stock-voucher', compact('user', 'type', 'voucher', 'entry'));
     }
@@ -495,7 +499,7 @@ class StockVoucherController extends Controller
         $type = $this->type();
         $voucher = self::TYPES[$type];
 
-        $entry = $this->findVoucher($id)->load('lines');
+        $entry = $this->findVoucher($id)->load('lines', 'documents');
 
         if ($entry->isVerified()) {
             return redirect()->route($type . '-register')->with('error', $this->lockedMessage($entry));
@@ -556,8 +560,11 @@ class StockVoucherController extends Controller
             ]);
         }
 
+        // Documents ticked "Remove" on the form
+        $removed = $entry->documents()->whereIn('id', (array) $request->input('remove_documents', []))->get();
+
         // Old rows are replaced by the ones in the form, together with the voucher
-        DB::transaction(function () use ($entry, $data, $lines) {
+        DB::transaction(function () use ($request, $entry, $data, $lines, $removed) {
             $oldPurchaseOrderId = $entry->purchase_order_id;
             $oldSalesOrderId = $entry->sales_order_id;
 
@@ -565,6 +572,9 @@ class StockVoucherController extends Controller
 
             $entry->lines()->delete();
             $entry->lines()->createMany($lines);
+
+            $entry->documents()->whereIn('id', $removed->pluck('id'))->delete();
+            $this->saveDocuments($request, $entry);
 
             // The order's status again: the one it was against before, and the one it is against now
             $this->refreshPurchaseOrderStatus($oldPurchaseOrderId);
@@ -579,11 +589,14 @@ class StockVoucherController extends Controller
             }
         });
 
+        // Files go only after the rows are really gone
+        Storage::disk('local')->delete($removed->pluck('path')->all());
+
         return redirect()->route($type . '-register')
             ->with('success', $voucher['label'] . ' ' . $entry->voucher_no . ' updated successfully.');
     }
 
-    // Delete a voucher (its rows go with it: onDelete cascade)
+    // Delete a voucher (its rows and document rows go with it: onDelete cascade), then its files
     public function destroy($id)
     {
         $type = $this->type();
@@ -594,6 +607,8 @@ class StockVoucherController extends Controller
             return redirect()->route($type . '-register')->with('error', $this->lockedMessage($entry));
         }
 
+        $paths = $entry->documents()->pluck('path')->all();
+
         DB::transaction(function () use ($entry) {
             $entry->delete();
 
@@ -601,6 +616,8 @@ class StockVoucherController extends Controller
             $this->refreshPurchaseOrderStatus($entry->purchase_order_id);
             $this->refreshSalesOrderStatus($entry->sales_order_id);
         });
+
+        Storage::disk('local')->delete($paths);
 
         return redirect()->route($type . '-register')
             ->with('success', self::TYPES[$type]['label'] . ' ' . $entry->voucher_no . ' deleted successfully.');
@@ -620,6 +637,33 @@ class StockVoucherController extends Controller
         }
 
         return back()->with('success', $message);
+    }
+
+    // Open one document. Files are on the private disk, so they can only be reached through here,
+    // and only for a voucher of the current company and type.
+    public function document($id)
+    {
+        if (!User::find(session('user_id'))) {
+            return redirect()->route('login');
+        }
+
+        $document = StockVoucherDocument::whereHas('stockVoucher', function ($query) {
+            $query->where('company_id', session('company_id'))->where('type', $this->type());
+        })->findOrFail($id);
+
+        return Storage::disk('local')->response($document->path, $document->original_name);
+    }
+
+    // Store the uploaded documents of a voucher: storage/app/private/stock-vouchers/{company}/{voucher}/
+    private function saveDocuments(Request $request, StockVoucher $entry)
+    {
+        foreach ($request->file('documents', []) as $file) {
+            $entry->documents()->create([
+                'path'          => $file->store("stock-vouchers/{$entry->company_id}/{$entry->id}", 'local'),
+                'original_name' => $file->getClientOriginalName(),
+                'size'          => $file->getSize(),
+            ]);
+        }
     }
 
     // The voucher type of the current page (material-inward, ...): set on each route in routes/web.php
@@ -705,8 +749,8 @@ class StockVoucherController extends Controller
 
         $request->validate([
             'date'         => 'required|date',
-            // Optional, but if picked it must be one this voucher type allows
-            'ledger_id'    => ['nullable', Rule::in($partyIds)],
+           // Required: must be one this voucher type allows
+            'ledger_id'    => ['required', Rule::in($partyIds)],
             // Optional: checked against the party's pending POs in purchaseOrderLines()
             'purchase_order_id' => 'nullable|integer',
             // Material Outward, optional: checked in salesOrderLines()
@@ -715,9 +759,18 @@ class StockVoucherController extends Controller
             // Letters, digits, spaces and dashes, e.g. UP32 AB 1234
             'vehicle_no'   => ['nullable', 'string', 'max:20', 'regex:/^[A-Za-z0-9 \-]+$/'],
             'narration'    => 'nullable|string|max:1000',
+            'documents'    => 'nullable|array|max:10',
+            // 1 MB, to keep storage small. Photos are made smaller in the browser before upload
+            // (data-compress on the form's file input), so only a big PDF should hit this.
+            'documents.*'  => 'file|mimes:jpg,jpeg,png,webp,pdf|max:1024',
         ], [
+            'documents.max'      => 'You can attach up to 10 documents at a time.',
+            'documents.*.mimes'  => 'Documents must be images (jpg, png, webp) or PDF.',
+            'documents.*.max'    => 'Each document must be 1 MB or smaller.',
+            'documents.*.file'   => 'A document could not be uploaded. Each one must be 1 MB or smaller.',
             'vehicle_no.regex' => 'Vehicle No can have only letters, digits, spaces and dashes (e.g. UP32 AB 1234).',
             'ledger_id.in' => 'This ledger can\'t be used as the party here.',
+            'ledger_id.required' => 'Please select the party.',
         ]);
 
         return [

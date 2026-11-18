@@ -95,6 +95,22 @@
       <p class="mt-1 text-sm text-foreground" style="white-space: pre-line">{{ $entry->narration ?: '-' }}</p>
     </div>
 
+    <div class="col-full">
+      <p class="text-xs text-muted-foreground">Documents</p>
+      @if($entry->documents->isEmpty())
+        <p class="mt-1 text-sm text-foreground">-</p>
+      @else
+        <ul class="mt-1 flex flex-wrap gap-2">
+          @foreach($entry->documents as $document)
+          <li class="rounded-lg border border-input bg-background px-3 py-2 text-sm">
+            <a href="{{ route($type . '.document', $document->id) }}" target="_blank" class="text-primary-text underline">{{ $document->original_name }}</a>
+            <span class="text-xs text-muted-foreground">{{ number_format($document->size / 1024) }} KB</span>
+          </li>
+          @endforeach
+        </ul>
+      @endif
+    </div>
+
     <!-- A verified voucher is locked: Edit comes back after "Unverify" -->
     <div class="col-full flex flex-wrap justify-center gap-2 pt-2">
       @if(!$entry->isVerified())
