@@ -4,31 +4,44 @@
 
 @section('content')
 
-  {{-- Sales and Purchase form (Add and Edit), laid out like a journal: Debit Account | Dr | Amount on the left,
+  {{-- Every account voucher's form (Add and Edit), laid out like a journal: Debit Account | Dr | Amount on the left,
        Credit Account | Cr | Amount on the right. Enter / + puts the pair as a row in the table below,
-       a row may have one side only. Each side lists only its own groups (VoucherController::TYPES):
-         Sales:    Dr = Sundry Debtors (customer), Cr = Sales Accounts
-         Purchase: Dr = Purchase Accounts,         Cr = Sundry Creditors (supplier)
-       The other types use voucher.blade.php.
+       a new row needs its Credit Account (the Debit side may be left out). Each side lists only its own groups (VoucherController::TYPES):
+         Journal:  Dr = all ledgers,                       Cr = all ledgers
+         Sales:    Dr = Sundry Debtors (customer),         Cr = Sales Accounts + Duties & Taxes (GST rows)
+         Purchase: Dr = Purchase Accounts + Duties & Taxes (input GST), Cr = Sundry Creditors (supplier) + Duties & Taxes (TDS)
+         Receipt:  Dr = Bank / Cash,                       Cr = Sundry Debtors / Loans (Liability)
+         Payment:  Dr = Purchase Accounts / Sundry Creditors / Direct / Indirect Expenses, Cr = Bank / Cash
+         Contra:   Dr = Bank / Cash,                       Cr = Bank / Cash
        Every row is saved (entries[i][ledger_id|side|amount], VoucherController::entryRows); the first Dr / Cr
        row of each side's own groups is the main dr_ledger_id / cr_ledger_id, and the amount is the Dr total.
-       Head is on screen only. pv-* classes: public/css/custom.css --}}
+       pv-* classes: public/css/custom.css --}}
   @php
     // Sales made from a Sales Order (VoucherController::create / edit): the order, and what the form starts with
     $salesOrder = $salesOrder ?? null;
     $prefill = $prefill ?? null;
+    // Payment made with "Make Payment" on the Purchase Register: the Purchase it pays (create / edit)
+    $purchase = $purchase ?? null;
     // A sale another company made to this one, shown as this form (IncomingPurchaseController::show): Submit = OK
     $incoming = $incoming ?? null;
     // The entry's first row: the saved voucher (Edit), else the Sales Order's customer / Sales account (null: empty)
     $savedRow = $entry
         ? ['dr' => $entry->dr_ledger_id, 'cr' => $entry->cr_ledger_id, 'amount' => (float) $entry->amount]
         : ($prefill ? ['dr' => $prefill['dr'], 'cr' => $prefill['cr'], 'amount' => $prefill['amount']] : null);
+    // New Payment of a Purchase: the supplier and amount wait in the entry bar (Debit side), not as a row,
+    // so the Bank / Cash is picked on the Credit side and the pair added together
+    $barRow = null;
+    if ($purchase && !$entry) {
+        $barRow = $savedRow;
+        $savedRow = null;
+    }
     $company = \App\Models\Company::find(session('company_id'));
     $input = 'mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20';
     $readonly = 'mt-1.5 h-10 w-full cursor-not-allowed rounded-lg border border-input bg-muted px-3 text-sm text-muted-foreground outline-none';
 
-    // Sales: the Duties & Taxes ledgers (GST rows) are listed on the Credit side too (VoucherController::taxLedgers)
-    $taxLedgers = $taxLedgers ?? ['side' => null, 'ledgers' => collect()];
+    // Sales: the Duties & Taxes ledgers (GST rows) are listed on the Credit side too; Purchase: on both sides
+    // (input GST on Debit, TDS on Credit) (VoucherController::taxLedgers)
+    $taxLedgers = $taxLedgers ?? ['sides' => [], 'ledgers' => collect()];
 
     // Dr on the left, Cr on the right, each with its own groups' ledgers (and the tax ledgers on the tax side)
     $entrySides = [];
@@ -37,8 +50,10 @@
         $entrySides[$side] = [
             'title'   => $title,
             'groups'  => $voucher[$side],
+            // "Ledgers under ..." hint (Journal: no groups, every ledger)
+            'hint'    => $voucher[$side] ? 'Ledgers under ' . implode(' / ', $voucher[$side]) : 'All ledgers',
             'ledgers' => $own,
-            'tax'     => $taxLedgers['side'] == $side ? $taxLedgers['ledgers']->whereNotIn('id', $own->pluck('id'))->values() : collect(),
+            'tax'     => in_array($side, $taxLedgers['sides']) ? $taxLedgers['ledgers']->whereNotIn('id', $own->pluck('id'))->values() : collect(),
         ];
     }
   @endphp
@@ -84,6 +99,18 @@
   </div>
   @endif
 
+  {{-- Payment of a Purchase: its supplier and amount are filled in, the Bank / Cash is picked here --}}
+  @if($purchase)
+  <div class="mt-3 rounded-lg border border-border px-4 py-2" style="background: color-mix(in oklch, var(--primary) 8%, transparent)">
+    <p class="text-sm text-foreground">
+      {{ $entry ? 'Payment of' : 'Paying' }} Purchase
+      <a href="{{ route('purchase.show', $purchase->id) }}" target="_blank" class="font-semibold text-primary-text underline">{{ $purchase->voucher_no }}</a>
+      ({{ $purchase->crLedger->name ?? '-' }}, ₹{{ number_format($purchase->amount, 2) }}).
+      @unless($entry) The supplier and amount are filled in on the Debit side: pick the Bank / Cash it is paid from in Credit Account, press + to add the row and Submit. @endunless
+    </p>
+  </div>
+  @endif
+
   <form id="voucher-form" action="{{ $incoming ? route('incoming-purchases.accept', $incoming->id) : ($entry ? route($type . '.update', $entry->id) : route($type . '.store')) }}" method="POST" enctype="multipart/form-data" data-enter-next class="form-grid mt-4 form-card">
     @csrf
     <div class="form-card-head col-full">{{ ($incoming ? $incoming->purchase : $entry) ? 'Edit' : 'Add' }} {{ $voucher['label'] }}</div>
@@ -96,6 +123,10 @@
       {{-- The order this sale is made from, and its Location (place of supply) for the GST details --}}
       <input type="hidden" name="sales_order_id" value="{{ $salesOrder->id }}">
       <input type="hidden" name="place_of_supply_id" value="{{ $prefill['place_of_supply_id'] ?? '' }}">
+    @endif
+    @if($purchase && !$entry)
+      {{-- The Purchase this Payment pays (Edit: kept from the saved Payment) --}}
+      <input type="hidden" name="purchase_id" value="{{ $purchase->id }}">
     @endif
     @if($entry)
       @method('PUT')
@@ -135,10 +166,12 @@
     <div id="accounting-entry" class="col-full pv-entry"
       data-dr-ids="{{ $drLedgers->pluck('id')->join(',') }}"
       data-cr-ids="{{ $crLedgers->pluck('id')->join(',') }}"
-      data-dr-groups="{{ implode(' / ', $voucher['dr']) }}"
-      data-cr-groups="{{ implode(' / ', $voucher['cr']) }}"
+      data-dr-groups="{{ $voucher['dr'] ? implode(' / ', $voucher['dr']) : 'any' }}"
+      data-cr-groups="{{ $voucher['cr'] ? implode(' / ', $voucher['cr']) : 'any' }}"
       {{-- Edit page: the saved voucher as its first row. From a Sales Order: the customer / Sales account row --}}
       data-saved='@json($savedRow)'
+      {{-- Payment of a Purchase: filled into the entry bar instead --}}
+      data-bar='@json($barRow)'
       {{-- The saved rows (Edit, or the form sent back after an error): one row each --}}
       data-start='@json(array_values(old('entries') ?? ($entry ? $entry->entries->map(fn ($row) => ['ledger_id' => $row->ledger_id, 'side' => $row->side, 'amount' => (float) $row->amount])->all() : [])))'>
 
@@ -180,7 +213,7 @@
             @endif
           </div>
           {{-- The picked ledger's current balance, and which groups come first in the list --}}
-          <p class="mt-1 text-xs text-muted-foreground"><span data-entry-balance="{{ $side }}"></span><span data-entry-groups>Ledgers under {{ implode(' / ', $info['groups']) }}{{ $info['tax']->isNotEmpty() ? ' and Duties & Taxes' : '' }}.</span></p>
+          <p class="mt-1 text-xs text-muted-foreground"><span data-entry-balance="{{ $side }}"></span><span data-entry-groups>{{ $info['hint'] }}{{ $info['tax']->isNotEmpty() ? ' and Duties & Taxes' : '' }}.</span></p>
         </div>
         @endforeach
       </div>
@@ -221,7 +254,12 @@
       <input type="hidden" id="cr_ledger_id" name="cr_ledger_id" value="{{ old('cr_ledger_id', $entry?->cr_ledger_id) }}">
     </div>
 
-    <!-- Reference | Bill No | Quote Amount | Purchase Amount | Due Amount -->
+    {{-- Payment: a Purchase row on the Debit side asks for its Material Inward (pick one, or add the material here) --}}
+    @if(($inward ?? null) && !$incoming)
+      @include('voucher.material-inward-box')
+    @endif
+
+    <!-- Reference | Challan / Bill No | Quote Amount | Purchase Amount | Due Amount -->
     <div class="col-full pv-row-5">
       <div>
         <label for="reference" class="block text-sm font-medium text-foreground">Reference <span class="text-destructive-text">*</span></label>
@@ -237,8 +275,8 @@
       </div>
 
       <div>
-        <label for="bill_no" class="block text-sm font-medium text-foreground">Bill No</label>
-        <input type="text" id="bill_no" name="bill_no" value="{{ old('bill_no', $entry?->bill_no ?? ($prefill['bill_no'] ?? null)) }}" maxlength="100" placeholder="e.g. 11051" class="{{ $input }}">
+        <label for="bill_no" class="block text-sm font-medium text-foreground">Challan / Bill No</label>
+        <input type="text" id="bill_no" name="bill_no" value="{{ old('bill_no', $entry?->bill_no ?? ($prefill['bill_no'] ?? null)) }}" maxlength="100" placeholder="e.g. CH-101 / 11051" class="{{ $input }}">
         @error('bill_no')
           <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
         @enderror
@@ -267,21 +305,13 @@
       </div>
     </div>
 
-    <!-- Narration | Head | Financial Year -->
+    <!-- Narration | Financial Year -->
     <div class="col-2">
       <label for="narration" class="block text-sm font-medium text-foreground">Narration</label>
       <textarea id="narration" name="narration" rows="2" maxlength="1000" placeholder="e.g. Q-3150" class="mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">{{ old('narration', $entry?->narration ?? ($prefill['narration'] ?? null)) }}</textarea>
       @error('narration')
         <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
       @enderror
-    </div>
-
-    <div>
-      {{-- On screen only (no name = not sent) until heads are made --}}
-      <label for="head" class="block text-sm font-medium text-foreground">Head</label>
-      <select id="head" class="{{ $input }}">
-        <option value="">Select</option>
-      </select>
     </div>
 
     <div>
@@ -447,6 +477,9 @@
       });
 
       if (!problem && !row.dr && !row.cr) problem = "Pick a ledger and enter its amount.";
+      // A new row always needs its Credit Account (+ does nothing without it). Changing a saved row
+      // (tick) doesn't: the Edit page loads saved vouchers one side per row
+      if (!problem && editing === -1 && !row.cr) problem = "Pick the Credit Account before adding the row.";
       if (!problem && row.dr && row.cr && row.dr.id === row.cr.id) problem = "Debit and Credit Account can't be the same ledger.";
 
       if (problem) {
@@ -596,6 +629,9 @@
       var dr = total("dr");
       amountInput.value = dr ? dr.toFixed(2) : "";
       amountInput.dispatchEvent(new Event("input"));
+
+      // e.g. the Material Inward box (voucher/material-inward-script) shows when a Purchase row is added
+      card.dispatchEvent(new CustomEvent("entry-rows-change"));
     }
 
     // Before saving: a balanced entry with a ledger of each side's own groups
@@ -670,6 +706,17 @@
 
     clearBar();
     render();
+
+    // Payment of a Purchase: the supplier and amount in the bar (unless rows came back after an error)
+    var barStart = JSON.parse(card.dataset.bar || "null");
+    if (!rows.length && barStart && barStart.amount > 0) {
+      sides.forEach(function(side) {
+        if (!barStart[side]) return;
+        setLedger(side, barStart[side]);
+        bar[side].amount.value = round(barStart.amount).toFixed(2);
+        bar[side].amount.dataset.suggested = "0";
+      });
+    }
   })();
 
   // Due Amount = Quote Amount - Purchase Amount (never below 0)
@@ -711,6 +758,10 @@
     dateInput.addEventListener("change", fillYear);
     fillYear();
   })();
+
+  @if(($inward ?? null) && !$incoming)
+    @include('voucher.material-inward-script')
+  @endif
 
   @include('voucher.form-scripts')
 </script>

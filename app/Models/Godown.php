@@ -42,4 +42,6 @@ class Godown extends Model
             'is_primary' => true,
         ]);
     }
+    
+    
 }

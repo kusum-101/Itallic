@@ -25,6 +25,32 @@
     </p>
   @endif
 
+  {{-- Payment made with "Make Payment": the Purchase it pays. Purchase: its Payment --}}
+  @if($entry->purchase)
+    <p class="mt-2 text-sm text-muted-foreground">
+      Payment of Purchase
+      <a href="{{ route('purchase.show', $entry->purchase->id) }}" class="font-medium text-primary-text underline">{{ $entry->purchase->voucher_no }}</a>
+    </p>
+  @endif
+  @if($entry->payment)
+    <p class="mt-2 text-sm text-muted-foreground">
+      Paid on
+      <a href="{{ route('payment.show', $entry->payment->id) }}" class="font-medium text-primary-text underline">{{ $entry->payment->voucher_no }}</a>
+    </p>
+  @elseif($type == 'purchase' && \App\Support\Access::allows('payment', 'add'))
+    <p class="mt-2 text-sm">
+      <a href="{{ route('payment', ['purchase' => $entry->id]) }}" class="font-medium text-primary-text underline">Make Payment →</a>
+    </p>
+  @endif
+
+  {{-- Payment / Purchase: the Material Inward its material came in on --}}
+  @if($entry->materialInward)
+    <p class="mt-2 text-sm text-muted-foreground">
+      Material came in on
+      <a href="{{ route('material-inward.show', $entry->materialInward->id) }}" class="font-medium text-primary-text underline">{{ $entry->materialInward->voucher_no }}</a>
+    </p>
+  @endif
+
   {{-- Error after "Make Sale" on an order that already has its sale --}}
   @if(session('error'))
     <p class="mt-2 text-sm text-destructive-text">{{ session('error') }}</p>
@@ -68,7 +94,7 @@
       $voucher['label'] . ' Date'   => $entry->date->format('d-m-Y'),
       'Financial Year'              => $entry->financial_year,
       'Reference'                   => $entry->reference,
-      'Bill No'                     => $entry->bill_no ?: '-',
+      'Challan / Bill No'           => $entry->bill_no ?: '-',
       'Quote Amount'                => $entry->quote_amount === null ? '-' : number_format($entry->quote_amount, 2),
       $voucher['label'] . ' Amount' => number_format($entry->amount, 2),
       'Due Amount'                  => number_format($entry->due_amount, 2),

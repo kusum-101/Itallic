@@ -4,6 +4,11 @@
 
 @section('content')
 
+  @php
+    // Godown Transfer: no party and no value; each item shows its From -> To godown
+    $isTransfer = $voucher['direction'] == 'transfer';
+  @endphp
+
   <!-- Page heading. Total and Value count every voucher that matches the filters, not just this page -->
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
@@ -38,12 +43,14 @@
       placeholder="{{ $voucher['label'] }} No"
       class="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">
 
+    @unless($isTransfer)
     <select name="party" class="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
       <option value="">Party</option>
       @foreach($partyOptions as $option)
         <option value="{{ $option->id }}" @selected(request('party') == $option->id)>{{ $option->name }}</option>
       @endforeach
     </select>
+    @endunless
 
     {{-- A voucher shows up when any of its rows has this item --}}
     <select name="item" class="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
@@ -98,10 +105,14 @@
           <th class="px-4 py-3 text-start font-semibold">S.No.</th>
           <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">{{ $voucher['label'] }} No</th>
           <th class="px-4 py-3 text-start font-semibold">Date</th>
+          @unless($isTransfer)
           <th class="px-4 py-3 text-start font-semibold">Party</th>
-          <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">Challan / Bill No</th>
+          @endunless
+          <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">{{ $isTransfer ? 'Challan No' : 'Challan / Bill No' }}</th>
           <th class="px-4 py-3 text-start font-semibold">Items</th>
+          @unless($isTransfer)
           <th class="px-4 py-3 text-end font-semibold">Value</th>
+          @endunless
           <th class="px-4 py-3 text-start font-semibold">Status</th>
           <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">Created Date</th>
           <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">Created By</th>
@@ -118,19 +129,33 @@
           <td class="px-4 py-3 text-muted-foreground">{{ $vouchers->firstItem() + $loop->index }}</td>
           <td class="whitespace-nowrap px-4 py-3 font-medium text-foreground">
             <a href="{{ route($type . '.show', $row->id) }}" class="text-primary-text">{{ $row->voucher_no }}</a>
+            {{-- Material Inward whose purchase is booked on a Payment / Purchase --}}
+            @if($row->paidBy)
+              <p class="mt-0.5 text-xs font-normal text-muted-foreground">{{ $row->paidBy->type == 'payment' ? 'Paid' : 'Booked' }}: <a href="{{ route($row->paidBy->type . '.show', $row->paidBy->id) }}" class="underline">{{ $row->paidBy->voucher_no }}</a></p>
+            @endif
           </td>
           <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $row->date->format('d-m-Y') }}</td>
+          @unless($isTransfer)
           <td class="px-4 py-3 text-foreground"><div class="max-w-xs truncate" title="{{ $row->party->name ?? '' }}">{{ $row->party->name ?? '-' }}</div></td>
+          @endunless
           <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $row->reference_no }}</td>
 
           {{-- Each item with its quantity on its own line, e.g. "Italian Marble: 2 Box 6 Pcs"
-               (narration-box keeps the line breaks and scrolls when the list is long) --}}
+               (Godown Transfer: "Italian Marble: 2 Box (Main Location → Site)").
+               narration-box keeps the line breaks and scrolls when the list is long --}}
           <td class="px-4 py-3 text-foreground">
-            <div class="narration-box rounded-lg bg-muted px-3 py-2">{{ $row->lines->map(fn ($line) => $line->item->name . ': ' . $line->item->unit->formatQuantity($line->quantity())
-                . ($line->excess_quantity > 0 ? ' (Excess: ' . $line->item->unit->formatQuantity($line->excess_quantity) . ')' : ''))->implode("\n") }}</div>
+            @if($isTransfer)
+              <div class="narration-box rounded-lg bg-muted px-3 py-2">{{ $row->transfers()->map(fn ($move) => $move->item->name . ': ' . $move->item->unit->formatQuantity($move->quantity)
+                  . ' (' . $move->from->name . ' → ' . $move->to->name . ')')->implode("\n") }}</div>
+            @else
+              <div class="narration-box rounded-lg bg-muted px-3 py-2">{{ $row->lines->map(fn ($line) => $line->item->name . ': ' . $line->item->unit->formatQuantity($line->quantity())
+                  . ($line->excess_quantity > 0 ? ' (Excess: ' . $line->item->unit->formatQuantity($line->excess_quantity) . ')' : ''))->implode("\n") }}</div>
+            @endif
           </td>
 
+          @unless($isTransfer)
           <td class="whitespace-nowrap px-4 py-3 text-end text-foreground">{{ number_format($row->lines->sum('value'), 2) }}</td>
+          @endunless
 
           <!-- status-badge (public/css/custom.css): green when verified, red when not -->
           <td class="px-4 py-3">
@@ -185,7 +210,7 @@
         </tr>
         @empty
         <tr>
-          <td colspan="11" class="px-4 py-8 text-center text-muted-foreground">No {{ strtolower($voucher['label']) }} vouchers found.</td>
+          <td colspan="{{ $isTransfer ? 9 : 11 }}" class="px-4 py-8 text-center text-muted-foreground">No {{ strtolower($voucher['label']) }} vouchers found.</td>
         </tr>
         @endforelse
 
@@ -230,7 +255,7 @@
           <h2 id="delete-voucher-title" class="text-lg font-semibold">Delete {{ $voucher['label'] }}?</h2>
           <p class="mt-1 text-sm text-muted-foreground">
             Are you sure you want to delete <span id="delete-voucher-name" class="font-medium text-foreground"></span>?
-            Its items come out of the stock again. This cannot be undone.
+            {{ $isTransfer ? 'Its items go back to the godowns they came from.' : 'Its items come out of the stock again.' }} This cannot be undone.
           </p>
         </div>
       </div>

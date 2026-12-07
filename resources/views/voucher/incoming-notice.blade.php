@@ -1,4 +1,4 @@
-{{-- Incoming sale shown as a voucher form (voucher.blade.php, entry-voucher.blade.php), the Edit of an incoming sale:
+{{-- Incoming sale shown as a voucher form (entry-voucher.blade.php), the Edit of an incoming sale:
      where it comes from, what OK does, and which voucher type it is saved as. Needs $incoming, $voucher and $type. --}}
 <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border px-4 py-2" style="background: color-mix(in oklch, var(--primary) 8%, transparent)">
   <p class="text-sm text-foreground">

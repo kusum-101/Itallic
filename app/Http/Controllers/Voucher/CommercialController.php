@@ -247,6 +247,7 @@ abstract class CommercialController extends Controller
         $doc = $this->doc();
         $companyId = session('company_id');
         $record = $this->find($id);
+        
         $data = $this->documentData($request, $companyId, $record);
 
         // The number has the financial year in it, so the date can't move to another year

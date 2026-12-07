@@ -48,13 +48,13 @@
           ['label' => 'Inventory Vouchers', 'icon' => 'layers', 'children' => [
               ['label' => 'Material Inward',  'icon' => 'download',     'url' => route('material-inward-register'), 'add' => route('material-inward')],
               ['label' => 'Material Outward', 'icon' => 'upload',       'url' => route('material-outward-register'), 'add' => route('material-outward')],
-              ['label' => 'Godown Transfer',  'icon' => 'repeat',       'url' => route('godown-transfer')],
+              ['label' => 'Godown Transfer',  'icon' => 'repeat',       'url' => route('godown-transfer-register'), 'add' => route('godown-transfer')],
               ['label' => 'Physical Stock',   'icon' => 'square-check', 'url' => route('physical-stock')],
           ]],
           ['label' => 'Commercial Vouchers', 'icon' => 'file-text', 'children' => [
               ['label' => 'Purchase Order', 'icon' => 'file-text',   'url' => route('purchase-orders.index'), 'add' => route('purchase-orders.create')],
               ['label' => 'Work Order',     'icon' => 'wrench',      'url' => route('work-orders.index'), 'add' => route('work-orders.create')],
-              ['label' => 'Rate Card',      'icon' => 'credit-card', 'url' => route('rate-card')],
+              ['label' => 'Rate Card',      'icon' => 'credit-card', 'url' => route('rate-cards.index'), 'add' => route('rate-cards.create')],
               ['label' => 'Quotation',      'icon' => 'scroll-text', 'url' => route('quotations.index'), 'add' => route('quotations.create')],
               ['label' => 'Sales Order',    'icon' => 'file-spreadsheet', 'url' => route('sales-orders.index'), 'add' => route('sales-orders.create')],
           ]],

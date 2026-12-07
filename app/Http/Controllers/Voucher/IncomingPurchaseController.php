@@ -115,8 +115,8 @@ class IncomingPurchaseController extends Controller
     }
 
     /**
-     * A pending sale shown as the form of a voucher type in SAVE_AS (Purchase: voucher/entry-voucher,
-     * Journal / Payment: voucher/voucher), filled with the sale and the accounts OK would use
+     * A pending sale shown as the form of a voucher type in SAVE_AS (voucher/entry-voucher, Dr left, Cr right),
+     * filled with the sale and the accounts OK would use
      * ($picked: the Debit / Credit picked on the View page, if any). Submit = OK, with whatever was changed.
      */
     private function voucherForm(User $user, InterCompanyEntry $entry, $choices, $type, array $picked = [])
@@ -164,8 +164,8 @@ class IncomingPurchaseController extends Controller
         // Not a saved voucher on this form: the page is the Add form, sent to OK
         $entryVoucher = null;
 
-        // Same form as the voucher type's own Add / Edit page (VoucherController::formView)
-        return view(empty($voucher['party']) ? 'voucher.voucher' : 'voucher.entry-voucher', [
+        // Same form as the voucher type's own Add / Edit page (VoucherController::formView): Dr left, Cr right
+        return view('voucher.entry-voucher', [
             'user'      => $user,
             'type'      => $type,
             'voucher'   => $voucher,
@@ -175,9 +175,6 @@ class IncomingPurchaseController extends Controller
             'nextNo'    => $nextNo,
             'prefill'   => $prefill,
             'incoming'  => $entry,
-            // Payment / Journal form: any ledger can go in a Dr / Cr row (voucher/entry-rows)
-            'allLedgers' => Ledger::where('company_id', $entry->to_company_id)->orderBy('name')->get()
-                ->map(fn ($ledger) => (object) ['id' => $ledger->id, 'name' => $ledger->name, 'balance' => null]),
         ]);
     }
 
@@ -539,7 +536,7 @@ class IncomingPurchaseController extends Controller
     // Values a Debit / Credit dropdown may send: its ledgers, and the "new ledger" options it offers
     /**
      * The Dr / Cr rows sent by the voucher form (entries[i][ledger_id|side|amount]), checked:
-     * each ledger a ledger of this company or a "+ New ledger" option of that side, the Dr total =
+     * each ledger one of that side's ledgers or its "+ New ledger" option, the Dr total =
      * the Cr total = the Amount, and the main Debit / Credit ledgers among them.
      */
     private function formRows(Request $request, $companyId, array $choice)
@@ -554,10 +551,10 @@ class IncomingPurchaseController extends Controller
             'entries.*.*' => 'Every row needs a ledger, Dr / Cr and an amount above 0.',
         ]);
 
-        $ledgers = Ledger::where('company_id', $companyId)->pluck('id')->map(fn ($id) => (string) $id)->all();
+        // Each side only its own groups' ledgers, the same as the form's Debit (left) / Credit (right) lists
         $allowed = [
-            'Dr' => array_merge($ledgers, array_map('strval', $this->allowed($choice['dr']))),
-            'Cr' => array_merge($ledgers, array_map('strval', $this->allowed($choice['cr']))),
+            'Dr' => array_map('strval', $this->allowed($choice['dr'])),
+            'Cr' => array_map('strval', $this->allowed($choice['cr'])),
         ];
 
         $rows = [];

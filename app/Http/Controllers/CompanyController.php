@@ -51,7 +51,7 @@ class CompanyController extends Controller
         return view('company.edit-company', compact('company'));
     }
 
-    // Save changes to a company and its billing address
+    // Save changes to a company and its billing address 
     public function update(Request $request, $id)
     {
         $user = User::find(session('user_id'));
@@ -101,7 +101,7 @@ class CompanyController extends Controller
     private function findOwn($id, User $user)
     {
         return Company::where('id', $id)->where('user_id', $user->id)->firstOrFail();
-    }
+    }                                                                                                                                                                                                                                              
 
     // Select Company page: shows all companies of the logged-in user
     public function select()
@@ -129,6 +129,8 @@ class CompanyController extends Controller
 
         // Only a company this user works in (company_user), so another company's id cannot be opened
         $company = $user->companies()->where('companies.id', $id)->first();
+
+        
 
         if (!$company) {
             return redirect()->route('select-company');

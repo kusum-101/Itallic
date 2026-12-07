@@ -14,6 +14,14 @@
     <span class="status-badge {{ $entry->isVerified() ? 'verified' : 'not-verified' }}">{{ $entry->status }}</span>
   </div>
 
+  {{-- Material Inward whose purchase is booked on a Payment / Purchase --}}
+  @if($entry->paidBy)
+    <p class="mt-2 text-sm text-muted-foreground">
+      {{ $entry->paidBy->type == 'payment' ? 'Paid on' : 'Booked on' }}
+      <a href="{{ route($entry->paidBy->type . '.show', $entry->paidBy->id) }}" class="font-medium text-primary-text underline">{{ $entry->paidBy->voucher_no }}</a>
+    </p>
+  @endif
+
   <!-- Success message (after Verify / Unverify) -->
   @if(session('success'))
   <div class="no-print mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--success) 10%, transparent)">
@@ -25,20 +33,38 @@
        Label => value, written once in the loop --}}
   <div class="form-grid mt-6 rounded-xl border border-border bg-card p-6">
 
-    @foreach([
-      $voucher['label'] . ' No'   => $entry->voucher_no,
-      $voucher['label'] . ' Date' => $entry->date->format('d-m-Y'),
-      'Financial Year'            => $entry->financial_year,
-      'Party'                     => $entry->party->name ?? '-',
-      // Material Inward: its Purchase Order; Material Outward: its Sales Order
-      ($voucher['direction'] == 'in' ? 'Purchase Order' : 'Sales Order')
-                                  => $voucher['direction'] == 'in' ? ($entry->purchaseOrder->purchase_order_no ?? '-') : ($entry->salesOrder->order_no ?? '-'),
-      'Challan / Bill No'         => $entry->reference_no ?: '-',
-      'Vehicle No'                => $entry->vehicle_no ?: '-',
-      'Total Value'               => number_format($entry->lines->sum('value'), 2),
-      'Created'                   => ($entry->creator->name ?? '-') . ', ' . $entry->created_at->format('d-m-Y h:i A'),
-      'Verified'                  => $entry->isVerified() ? ($entry->verifier->name ?? '-') . ', ' . $entry->verified_at->format('d-m-Y h:i A') : '-',
-    ] as $label => $value)
+    @php
+      // Godown Transfer: no party, order or value; its rows are From -> To moves (StockVoucher::transfers)
+      $isTransfer = $voucher['direction'] == 'transfer';
+      $details = [
+        $voucher['label'] . ' No'   => $entry->voucher_no,
+        $voucher['label'] . ' Date' => $entry->date->format('d-m-Y'),
+        'Financial Year'            => $entry->financial_year,
+      ];
+
+      if (!$isTransfer) {
+        $details['Party'] = $entry->party->name ?? '-';
+        // Material Inward: its Purchase Order; Material Outward: its Sales Order
+        $details[$voucher['direction'] == 'in' ? 'Purchase Order' : 'Sales Order']
+          = $voucher['direction'] == 'in' ? ($entry->purchaseOrder->purchase_order_no ?? '-') : ($entry->salesOrder->order_no ?? '-');
+      }
+
+      $details += [
+        ($isTransfer ? 'Challan No' : 'Challan / Bill No') => $entry->reference_no ?: '-',
+        'Vehicle No'                => $entry->vehicle_no ?: '-',
+      ];
+
+      if (!$isTransfer) {
+        $details['Total Value'] = number_format($entry->lines->sum('value'), 2);
+      }
+
+      $details += [
+        'Created'                   => ($entry->creator->name ?? '-') . ', ' . $entry->created_at->format('d-m-Y h:i A'),
+        'Verified'                  => $entry->isVerified() ? ($entry->verifier->name ?? '-') . ', ' . $entry->verified_at->format('d-m-Y h:i A') : '-',
+      ];
+    @endphp
+
+    @foreach($details as $label => $value)
     <div>
       <p class="text-xs text-muted-foreground">{{ $label }}</p>
       <p class="mt-1 text-sm font-medium text-foreground">{{ $value }}</p>
@@ -46,6 +72,34 @@
     @endforeach
 
     <!-- Item rows -->
+    @if($isTransfer)
+    <div class="col-full overflow-x-auto rounded-lg border border-border">
+      <table class="chart-table w-full text-sm">
+        <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+          <tr>
+            <th class="px-4 py-3 text-start font-semibold">S.No.</th>
+            <th class="px-4 py-3 text-start font-semibold">Item</th>
+            <th class="px-4 py-3 text-start font-semibold">From Godown</th>
+            <th class="px-4 py-3 text-start font-semibold">To Godown</th>
+            <th class="px-4 py-3 text-end font-semibold">Quantity</th>
+            <th class="px-4 py-3 text-start font-semibold">Remark</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          @foreach($entry->transfers() as $move)
+          <tr>
+            <td class="px-4 py-3 text-muted-foreground">{{ $loop->iteration }}</td>
+            <td class="px-4 py-3 font-medium text-foreground">{{ $move->item->name }}</td>
+            <td class="px-4 py-3 text-muted-foreground">{{ $move->from->name }}</td>
+            <td class="px-4 py-3 text-muted-foreground">{{ $move->to->name }}</td>
+            <td class="whitespace-nowrap px-4 py-3 text-end text-foreground">{{ $move->item->unit->formatQuantity($move->quantity) }}</td>
+            <td class="px-4 py-3 text-muted-foreground" style="white-space: pre-line">{{ $move->remark ?: '-' }}</td>
+          </tr>
+          @endforeach
+        </tbody>
+      </table>
+    </div>
+    @else
     <div class="col-full overflow-x-auto rounded-lg border border-border">
       <table class="chart-table w-full text-sm">
         <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
@@ -89,6 +143,7 @@
         </tfoot>
       </table>
     </div>
+    @endif
 
     <div class="col-full">
       <p class="text-xs text-muted-foreground">Narration</p>

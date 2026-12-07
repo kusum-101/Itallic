@@ -103,6 +103,24 @@ class Voucher extends Model
         return $this->belongsTo(SalesOrder::class);
     }
 
+    // Payment with a Purchase row: the Material Inward its material came in on (if any)
+    public function materialInward()
+    {
+        return $this->belongsTo(StockVoucher::class, 'material_inward_id');
+    }
+
+    // Payment made with "Make Payment" on the Purchase Register: the Purchase it pays (if any)
+    public function purchase()
+    {
+        return $this->belongsTo(Voucher::class, 'purchase_id');
+    }
+
+    // Purchase: the Payment made for it with "Make Payment" (if any)
+    public function payment()
+    {
+        return $this->hasOne(Voucher::class, 'purchase_id');
+    }
+
     // Sales: the state the sale is made to (decides CGST + SGST or IGST)
     public function placeOfSupply()
     {

@@ -50,7 +50,7 @@
       type="text"
       name="bill_no"
       value="{{ request('bill_no') }}"
-      placeholder="Bill No"
+      placeholder="Challan / Bill No"
       class="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">
 
     <select name="status" class="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
@@ -101,7 +101,7 @@
           <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">Debit Account (Dr)</th>
           <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">Credit Account (Cr)</th>
           <th class="px-4 py-3 text-start font-semibold">Narration</th>
-          <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">Bill No</th>
+          <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">Challan / Bill No</th>
           <th class="px-4 py-3 text-end font-semibold">Amount</th>
           <th class="px-4 py-3 text-start font-semibold">Status</th>
           <th class="px-4 py-3 text-start font-semibold">Document</th>
@@ -120,6 +120,10 @@
           <td class="px-4 py-3 text-muted-foreground">{{ $vouchers->firstItem() + $loop->index }}</td>
           <td class="whitespace-nowrap px-4 py-3 font-medium text-foreground">
             <a href="{{ route($type . '.show', $row->id) }}" class="text-primary-text">{{ $row->voucher_no }}</a>
+            {{-- Purchase paid with "Make Payment": its Payment --}}
+            @if($row->payment)
+              <p class="mt-0.5 text-xs font-normal text-muted-foreground">Paid: <a href="{{ route('payment.show', $row->payment->id) }}" class="underline">{{ $row->payment->voucher_no }}</a></p>
+            @endif
           </td>
           <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $row->date->format('d-m-Y') }}</td>
           <td class="px-4 py-3 text-foreground"><div class="max-w-xs truncate" title="{{ $row->drLedger->name }}">{{ $row->drLedger->name }}</div></td>
@@ -161,6 +165,13 @@
                 <a href="{{ route($type . '.show', $row->id) }}" role="menuitem" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent">
                   <i data-lucide="eye" class="size-4"></i> View
                 </a>
+
+                {{-- Purchase not paid yet: the Payment form, filled in with its supplier and amount --}}
+                @if($type == 'purchase' && !$row->payment && \App\Support\Access::allows('payment', 'add'))
+                <a href="{{ route('payment', ['purchase' => $row->id]) }}" role="menuitem" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent">
+                  <i data-lucide="banknote" class="size-4"></i> Make Payment
+                </a>
+                @endif
 
                 @if(!$row->isVerified())
                 <a href="{{ route($type . '.edit', $row->id) }}" role="menuitem" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent">

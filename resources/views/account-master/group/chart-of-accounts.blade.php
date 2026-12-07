@@ -42,8 +42,11 @@
           <input type="checkbox" id="chart-show-ledgers" checked class="size-4 accent-[var(--primary)]">
           Show ledgers
         </label>
+        
         <button type="button" data-expand-all class="h-9 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">Expand all</button>
         <button type="button" data-collapse-all class="h-9 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">Collapse all</button>
+
+        
       </div>
     </div>
 
@@ -175,6 +178,8 @@
       return true;
     }
 
+
+                                                                                      
     function render() {
       var text = search.value.trim().toLowerCase();
 
@@ -216,6 +221,8 @@
 
       document.getElementById('chart-empty').classList.toggle('hidden', !match || Object.keys(match).length > 0);
     }
+
+
 
     // Click the arrow: open / close what is under that group
     document.getElementById('chart-rows').addEventListener('click', function (e) {

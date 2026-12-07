@@ -65,14 +65,15 @@ return [
                 'edit' => ['material-inward.pending-pos'],
             ]],
             'material-outward' => ['label' => 'Material Outward', 'voucher' => 'material-outward', 'routes' => ['view' => ['material-outward.document']]],
-            'godown-transfer'  => ['label' => 'Godown Transfer',  'routes' => ['view' => ['godown-transfer']]],
+            'godown-transfer'  => ['label' => 'Godown Transfer',  'voucher' => 'godown-transfer', 'routes' => ['view' => ['godown-transfer.document']]],
             'physical-stock'   => ['label' => 'Physical Stock',   'routes' => ['view' => ['physical-stock']]],
         ],
 
         'Commercial Vouchers' => [
             'purchase-orders' => ['label' => 'Purchase Order', 'resource' => 'purchase-orders', 'routes' => ['view' => ['purchase-order', 'purchase-order-document']]],
             'work-orders'     => ['label' => 'Work Order',     'resource' => 'work-orders',     'routes' => ['view' => ['work-order-document']]],
-            'rate-card'       => ['label' => 'Rate Card',      'routes' => ['view' => ['rate-card']]],
+            // Send a quotation's lines to vendors for rates; Edit = change the deadline
+            'rate-card'       => ['label' => 'Rate Card',      'resource' => 'rate-cards', 'routes' => ['view' => ['rate-card']]],
             'quotations'      => ['label' => 'Quotation',      'resource' => 'quotations',      'routes' => ['view' => ['quotation-document'], 'add' => ['quotation']]],
             'sales-orders'    => ['label' => 'Sales Order',    'resource' => 'sales-orders',    'routes' => ['view' => ['sales-order-document']]],
         ],

@@ -1,4 +1,4 @@
-{{-- Scripts shared by the voucher forms (voucher.blade.php and entry-voucher.blade.php), inside their <script>:
+{{-- Scripts shared by the voucher forms (entry-voucher.blade.php), inside their <script>:
      Document Proof list, no double save, and the draft kept in this tab. Needs a form #voucher-form,
      a file input #documents with a list #document-list, and $type / $entry. --}}
   @include('voucher.document-picker-script')

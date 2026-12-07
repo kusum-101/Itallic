@@ -13,9 +13,11 @@ use App\Http\Controllers\PageController;
 use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LocationController;
+use App\Http\Controllers\RateCardController;
 use App\Http\Controllers\TermController;
 use App\Http\Controllers\NameMasterController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\VendorRateController;
 use App\Http\Controllers\Voucher\IncomingPurchaseController;
 use App\Http\Controllers\Voucher\PurchaseOrderController;
 use App\Http\Controllers\Voucher\QuotationController;
@@ -79,7 +81,7 @@ Route::resource('units', UnitController::class)->except('show')->parameters(['un
 // godowns.index, godowns.create, godowns.store, godowns.edit, godowns.update, godowns.destroy
 Route::resource('godowns', GodownController::class)->except('show')->parameters(['godowns' => 'id']);
 
-//stock group
+//stock group 
 // stock-groups.index, stock-groups.create, stock-groups.store, stock-groups.edit, stock-groups.update, stock-groups.destroy
 Route::resource('stock-groups', StockGroupController::class)->except('show')->parameters(['stock-groups' => 'id']);
 
@@ -87,7 +89,7 @@ Route::resource('stock-groups', StockGroupController::class)->except('show')->pa
 // stock-categories.index, stock-categories.create, stock-categories.store, stock-categories.edit, ...
 Route::resource('stock-categories', StockCategoryController::class)->except('show')->parameters(['stock-categories' => 'id']);
 
-//item
+//item 
 // items.index, items.create, items.store, items.edit, items.update, items.destroy
 Route::resource('items', ItemController::class)->except('show')->parameters(['items' => 'id']);
 
@@ -97,7 +99,7 @@ Route::redirect('/copy-allocation-details', '/items/create#copy_from')->name('co
 //vouchers
 // The same set of routes for each type in VoucherController::TYPES (account vouchers:
 // /journal + /journal-register, /sales + /sales-register, /purchase, /receipt, /payment, /contra)
-// and StockVoucherController::TYPES (inventory vouchers: /material-inward, /material-outward + their -register).
+// and StockVoucherController::TYPES (inventory vouchers: /material-inward, /material-outward, /godown-transfer + their -register).
 // defaults('type', ...) tells the controller which voucher type the page is for.
 foreach ([VoucherController::class, StockVoucherController::class] as $controller) {
     foreach (array_keys($controller::TYPES) as $type) {
@@ -189,6 +191,16 @@ foreach (array_keys(StockVoucherController::TYPES) as $type) {
     Route::get("/$type/document/{id}", [StockVoucherController::class, 'document'])->whereNumber('id')->name("$type.document")->defaults('type', $type);
 }
 
+// Rate Card: a quotation's lines sent to vendors for rates; per line L1 = lowest and the Offer Price (RateCardController)
+// rate-cards.index, .create (?quotation={id}), .store, .show (comparison), .update (deadline), .destroy
+Route::resource('rate-cards', RateCardController::class)->except('edit')->parameters(['rate-cards' => 'id']);
+// Old link (the item-wise Rate Card before): the list
+Route::redirect('/rate-card', '/rate-cards')->name('rate-card');
+
+// The vendor's page from its link (no login; the token in the link is the key). At most 30 saves a minute
+Route::get('/vendor-rates/{token}', [VendorRateController::class, 'show'])->where('token', '[A-Za-z0-9]{40,64}')->name('vendor-rates');
+Route::post('/vendor-rates/{token}', [VendorRateController::class, 'store'])->where('token', '[A-Za-z0-9]{40,64}')->middleware('throttle:30,1')->name('vendor-rates.store');
+
 // Physical Stock: each godown's stock (Opening + Inward - Outward) and a box for the counted quantity (not saved yet)
 Route::get('/physical-stock', [StockVoucherController::class, 'physicalStock'])->name('physical-stock');
 
@@ -198,8 +210,6 @@ foreach ([
     'shipping-address', 'billing-address',
     // vouchers
     'credit-note-register', 'cheque-register',
-    'godown-transfer',
-    'rate-card',
     // reports
     'day-book', 'balance-sheet', 'group-report', 'profit-loss', 'ledger-summary',
     'stock-summary', 'all-vouchers', 'gst-sale', 'payment-due', 'leave-summary',

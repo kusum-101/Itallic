@@ -1,4 +1,4 @@
-{{-- Pieces of a voucher form opened for an incoming sale (voucher.blade.php, entry-voucher.blade.php).
+{{-- Pieces of a voucher form opened for an incoming sale (entry-voucher.blade.php).
      Needs $incoming. $part says which one:
        'documents' -> the seller's documents, copied to the voucher on OK
        'buttons'   -> OK / Reject / List (Submit = OK) --}}

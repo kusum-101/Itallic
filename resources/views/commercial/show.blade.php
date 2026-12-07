@@ -92,6 +92,16 @@
     @elseif($canMakeOrder)
       <a href="{{ route('sales-orders.create', ['quotation' => $record->id]) }}" class="green">Make Sales Order →</a>
     @endif
+    {{-- Quotation: send its items to vendors for rates (Rate Card), and open the last one sent --}}
+    @if($isQuotation)
+      @php $lastRateRequest = \App\Models\RateRequest::where('quotation_id', $record->id)->latest('id')->first(); @endphp
+      @if($lastRateRequest && \App\Support\Access::allowsRoute('rate-cards.show'))
+        <a href="{{ route('rate-cards.show', $lastRateRequest->id) }}">Vendor Rates</a>
+      @endif
+      @if(\App\Support\Access::allowsRoute('rate-cards.create'))
+        <a href="{{ route('rate-cards.create', ['quotation' => $record->id]) }}">Get Vendor Rates →</a>
+      @endif
+    @endif
     @if($isSalesOrder && $record->quotation)
       <a href="{{ route('quotations.show', $record->quotation->id) }}">Quotation {{ $record->quotation->docNo() }}</a>
     @endif

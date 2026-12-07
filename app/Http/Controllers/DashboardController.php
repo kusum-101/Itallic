@@ -4,14 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Company;
 use App\Models\Group;
-use App\Models\Item;
-use App\Models\ItemOpening;
 use App\Models\Ledger;
-use App\Models\StockVoucher;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Support\FinancialYear;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 use Carbon\WeekDay;
 
 class DashboardController extends Controller
@@ -45,7 +43,7 @@ class DashboardController extends Controller
         // Business operations: totals of this financial year
         $totalSale = $this->typeTotal($companyId, 'sales', $financialYear);
         $totalPurchase = $this->typeTotal($companyId, 'purchase', $financialYear);
-        $totalExpenses = $this->expenseTotal($companyId, $financialYear);
+        $stockValue = $this->stockValue($companyId, Carbon::today()->min($yearEnd));
 
         // Money to receive (Sundry Debtors) and to pay (Sundry Creditors) on that day, and at the end of the month before
         $lastMonthEnd = $today->copy()->startOfMonth()->subDay();
@@ -68,13 +66,11 @@ class DashboardController extends Controller
             ->take(5)
             ->get();
 
-        $setupSteps = $this->setupSteps($company, $companyId);
-
         return view('user-management.dashboard', compact(
             'user', 'company', 'financialYear', 'yearStart', 'yearEnd', 'today',
-            'totalSale', 'totalPurchase', 'totalExpenses',
+            'totalSale', 'totalPurchase', 'stockValue',
             'receivable', 'payable', 'receivableChange', 'payableChange',
-            'recentVouchers', 'setupSteps'
+            'recentVouchers'
         ));
     }
 
@@ -87,18 +83,52 @@ class DashboardController extends Controller
             ->sum('amount');
     }
 
-    // Total of every voucher that debits an expense ledger (Direct / Indirect Expenses) in a financial year
-    private function expenseTotal($companyId, $financialYear)
+    /**
+     * Value of the stock in all godowns on a day: for each item, the quantity left x its average cost.
+     *   quantity left = opening + Material Inward - Material Outward (vouchers up to $upTo)
+     *   average cost  = (opening value + inward value) / (opening quantity + inward quantity)
+     * Godown Transfers are left out: they only move stock between godowns (and carry no rate).
+     * An item with nothing left (or less than 0) adds nothing.
+     */
+    private function stockValue($companyId, $upTo)
     {
-        $ledgerIds = $this->ledgerIds($companyId, ['Direct Expenses', 'Indirect Expenses']);
+        $itemIds = DB::table('items')->where('company_id', $companyId)->pluck('id');
 
-        // Every Dr row of an expense ledger (a voucher can have many rows)
-        return (float) \App\Models\VoucherEntry::join('vouchers', 'vouchers.id', '=', 'voucher_entries.voucher_id')
-            ->where('vouchers.company_id', $companyId)
-            ->where('vouchers.financial_year', $financialYear)
-            ->where('voucher_entries.side', 'Dr')
-            ->whereIn('voucher_entries.ledger_id', $ledgerIds)
-            ->sum('voucher_entries.amount');
+        $openings = DB::table('item_openings')->whereIn('item_id', $itemIds)
+            ->groupBy('item_id')
+            ->selectRaw('item_id, SUM(quantity) as quantity, SUM(value) as value')
+            ->get()
+            ->keyBy('item_id');
+
+        $moved = DB::table('stock_voucher_lines')
+            ->join('stock_vouchers', 'stock_vouchers.id', '=', 'stock_voucher_lines.stock_voucher_id')
+            ->where('stock_vouchers.company_id', $companyId)
+            ->where('stock_vouchers.type', '!=', 'godown-transfer')
+            ->whereDate('stock_vouchers.date', '<=', $upTo)
+            ->groupBy('stock_voucher_lines.item_id')
+            ->selectRaw('stock_voucher_lines.item_id,
+                SUM(stock_voucher_lines.quantity_in) as quantity_in,
+                SUM(CASE WHEN stock_voucher_lines.quantity_in > 0 THEN stock_voucher_lines.value ELSE 0 END) as value_in,
+                SUM(stock_voucher_lines.quantity_out) as quantity_out')
+            ->get()
+            ->keyBy('item_id');
+
+        $total = 0;
+
+        foreach ($itemIds as $itemId) {
+            $opening = $openings[$itemId] ?? null;
+            $move = $moved[$itemId] ?? null;
+
+            $boughtQuantity = ($opening->quantity ?? 0) + ($move->quantity_in ?? 0);
+            $boughtValue = ($opening->value ?? 0) + ($move->value_in ?? 0);
+            $left = $boughtQuantity - ($move->quantity_out ?? 0);
+
+            if ($left > 0 && $boughtQuantity > 0) {
+                $total += $left * ($boughtValue / $boughtQuantity);
+            }
+        }
+
+        return round($total, 2);
     }
 
     /**
@@ -141,40 +171,4 @@ class DashboardController extends Controller
         return round(($now - $before) / abs($before) * 100, 1);
     }
 
-    // The Setup Guide: each step is done once the company has that data
-    private function setupSteps($company, $companyId)
-    {
-        return [
-            [
-                'label' => 'Fill company details (GST, PAN, phone).',
-                'done'  => $company && $company->gst && $company->pan && $company->company_phone_no,
-                'url'   => route('company-setting'),
-            ],
-            [
-                'label' => 'Create your ledgers (parties, bank, expenses).',
-                'done'  => Ledger::where('company_id', $companyId)->exists(),
-                'url'   => route('ledgers.create'),
-            ],
-            [
-                'label' => 'Create your items.',
-                'done'  => Item::where('company_id', $companyId)->exists(),
-                'url'   => route('items.create'),
-            ],
-            [
-                'label' => 'Enter opening stock of items.',
-                'done'  => ItemOpening::whereIn('item_id', Item::where('company_id', $companyId)->select('id'))->exists(),
-                'url'   => route('items.index'),
-            ],
-            [
-                'label' => 'Enter your first sale.',
-                'done'  => Voucher::where('company_id', $companyId)->where('type', 'sales')->exists(),
-                'url'   => route('sales'),
-            ],
-            [
-                'label' => 'Record your first material inward.',
-                'done'  => StockVoucher::where('company_id', $companyId)->where('type', 'material-inward')->exists(),
-                'url'   => route('material-inward'),
-            ],
-        ];
-    }
 }

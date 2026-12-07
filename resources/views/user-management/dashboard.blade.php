@@ -23,7 +23,9 @@
   $operations = [
       ['label' => 'Total Sale',     'amount' => $totalSale,     'icon' => 'trending-up', 'color' => 'chart-1', 'url' => route('sales-register')],
       ['label' => 'Total Purchase', 'amount' => $totalPurchase, 'icon' => 'receipt',     'color' => 'chart-2', 'url' => route('purchase-register')],
-      ['label' => 'Total Expenses', 'amount' => $totalExpenses, 'icon' => 'wallet',      'color' => 'destructive', 'url' => route('payment-register')],
+      // What the stock in all godowns is worth now (quantity left x average cost, DashboardController::stockValue).
+      // Icons: only the ones bundled in public/assets/main-*.js show (no "package" there)
+      ['label' => 'Stock Value',    'amount' => $stockValue,    'icon' => 'archive',     'color' => 'chart-4', 'url' => route('physical-stock')],
   ];
 
   // Quick Access tiles
@@ -37,14 +39,11 @@
       ['label' => 'Create Material Inward', 'icon' => 'layers',      'color' => 'chart-1', 'url' => route('material-inward')],
       ['label' => 'Create Journal',         'icon' => 'scroll-text', 'color' => 'chart-2', 'url' => route('journal')],
   ];
-
-  $stepsDone = collect($setupSteps)->where('done', true)->count();
 @endphp
 
 @section('content')
-      <div class="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <!-- Left side -->
-        <div class="space-y-4 xl:col-span-2">
+      <div>
+        <div class="space-y-4">
           <!-- Page header -->
           <!-- (The financial year and company are in the header) -->
           <div class="rounded-xl border border-border bg-card px-4 py-3">
@@ -149,41 +148,6 @@
                 </table>
               </div>
             @endif
-          </div>
-        </div>
-
-        <!-- Right side: Setup Guide -->
-        <div>
-          <div class="rounded-xl border border-border bg-card p-4">
-            <h2 class="text-base font-semibold text-foreground">Setup Guide</h2>
-            <p class="mt-1 text-sm text-muted-foreground">Get started by completing the setup tasks below</p>
-
-            <ul class="mt-3 space-y-2">
-              @foreach ($setupSteps as $i => $step)
-                <li>
-                  <a href="{{ $step['url'] }}" class="flex items-center gap-3 rounded-lg border border-border px-3 py-2.5 text-sm transition-colors hover:bg-muted/40">
-                    @if ($step['done'])
-                      <span class="flex size-5 shrink-0 items-center justify-center rounded border border-primary bg-primary/10 text-primary"><i data-lucide="check" class="size-3.5"></i></span>
-                      <span class="text-muted-foreground line-through">{{ $i + 1 }}. {{ $step['label'] }}</span>
-                    @else
-                      <span class="size-5 shrink-0 rounded border border-input"></span>
-                      <span class="text-foreground">{{ $i + 1 }}. {{ $step['label'] }}</span>
-                    @endif
-                  </a>
-                </li>
-              @endforeach
-            </ul>
-
-            <!-- How much of the setup is done -->
-            <div class="mt-4">
-              <div class="flex justify-between text-xs text-muted-foreground">
-                <span>{{ $stepsDone }} of {{ count($setupSteps) }} done</span>
-                <span>{{ round($stepsDone / count($setupSteps) * 100) }}%</span>
-              </div>
-              <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
-                <div class="h-full rounded-full bg-primary" style="width: {{ $stepsDone / count($setupSteps) * 100 }}%"></div>
-              </div>
-            </div>
           </div>
         </div>
       </div>

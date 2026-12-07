@@ -1,0 +1,223 @@
+@extends('layouts.app')
+
+@section('title', 'Rate Card')
+
+@section('content')
+
+  {{-- Rate Card (RateCardController): every rate request (a quotation's lines sent to vendors), newest first.
+       View opens the comparison: per line L1 / L2 / L3 ... and the Offer Price (the lowest). --}}
+  @php
+    $canAdd = \App\Support\Access::allowsRoute('rate-cards.create');
+    $canDelete = \App\Support\Access::allowsRoute('rate-cards.destroy');
+  @endphp
+
+  <!-- Page heading -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <div class="flex items-center gap-2">
+        @include('components.back', ['url' => route('dashboardUser')])
+        <h1 class="text-xl font-bold tracking-tight text-foreground">Rate Card</h1>
+      </div>
+      <p class="mt-0.5 text-sm text-muted-foreground">A quotation's items sent to vendors for their rates. Per item the lowest rate is L1 and the Offer Price. &nbsp;|&nbsp; Total : {{ $rateRequests->total() }}</p>
+    </div>
+  </div>
+
+  <!-- Success / error message -->
+  @if(session('success'))
+  <div class="mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--success) 10%, transparent)">
+    <p class="text-sm text-success-text">{{ session('success') }}</p>
+  </div>
+  @endif
+
+  @if(session('error'))
+  <div class="mt-4 rounded-lg border border-border px-4 py-3" style="background: color-mix(in oklch, var(--destructive) 10%, transparent)">
+    <p class="text-sm text-destructive-text">{{ session('error') }}</p>
+  </div>
+  @endif
+
+  <!-- Filters (filter-bar in public/css/custom.css) -->
+  <form action="{{ route('rate-cards.index') }}" method="GET" class="filter-bar mt-4 list-toolbar">
+    <input
+      type="text"
+      name="search"
+      value="{{ request('search') }}"
+      placeholder="Quotation No. or client"
+      class="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">
+
+    <select name="status" class="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm">
+      <option value="">All</option>
+      <option value="open" @selected(request('status') == 'open')>Open (vendors can fill)</option>
+      <option value="closed" @selected(request('status') == 'closed')>Closed</option>
+    </select>
+
+    <div class="filter-buttons">
+      <button type="submit" class="h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+        Search
+      </button>
+      <a href="{{ route('rate-cards.index') }}" class="flex h-10 items-center rounded-lg border border-input px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+        Reset
+      </a>
+      @if($canAdd)
+      <a href="{{ route('rate-cards.create') }}" class="flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+        <i data-lucide="send" class="size-4"></i> Send for Rates
+      </a>
+      @endif
+    </div>
+  </form>
+
+  <!-- Rate requests table -->
+  <div class="list-table overflow-x-auto">
+    <table class="chart-table w-full text-sm">
+
+      <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+        <tr>
+          <th class="px-4 py-3 text-start font-semibold">S.No.</th>
+          <th class="px-4 py-3 text-start font-semibold">Quotation</th>
+          <th class="px-4 py-3 text-start font-semibold">Client</th>
+          <th class="px-4 py-3 text-start font-semibold">Sent On</th>
+          <th class="px-4 py-3 text-start font-semibold">Last Date</th>
+          <th class="px-4 py-3 text-end font-semibold">Items</th>
+          <th class="px-4 py-3 text-end font-semibold">Vendors Replied</th>
+          <th class="px-4 py-3 text-end font-semibold">Offer Total</th>
+          <th class="px-4 py-3 text-end font-semibold">Actions</th>
+        </tr>
+      </thead>
+
+      <tbody class="divide-y divide-border">
+        @forelse($rateRequests as $row)
+        <tr>
+          <td class="px-4 py-3 text-muted-foreground">{{ $rateRequests->firstItem() + $loop->index }}</td>
+          <td class="whitespace-nowrap px-4 py-3 font-medium text-foreground">
+            <a href="{{ route('rate-cards.show', $row->id) }}" class="hover:underline">{{ $row->quotation?->docNo() ?? '-' }}</a>
+          </td>
+          <td class="px-4 py-3 text-foreground">{{ $row->quotation?->client?->name ?? '-' }}</td>
+          <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $row->created_at->format('d-m-Y h:i A') }}</td>
+          <td class="whitespace-nowrap px-4 py-3">
+            <p class="text-foreground">{{ $row->deadline_at->format('d-m-Y h:i A') }}</p>
+            <span class="status-badge {{ $row->isOpen() ? 'verified' : 'not-verified' }}">{{ $row->isOpen() ? $row->timeLeft() : 'Closed' }}</span>
+          </td>
+          <td class="px-4 py-3 text-end text-foreground">{{ $row->lines->count() }}</td>
+          <td class="px-4 py-3 text-end text-foreground">{{ $row->replied_count }} / {{ $row->vendors_count }}</td>
+          <td class="whitespace-nowrap px-4 py-3 text-end font-medium text-success-text">
+            @php $offer = $row->offerTotal(); @endphp
+            {{ $offer > 0 ? '₹' . number_format($offer, 2) : '-' }}
+          </td>
+
+          <td class="px-4 py-3">
+            <div class="row-actions">
+              <a href="{{ route('rate-cards.show', $row->id) }}" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent">
+                <i data-lucide="eye" class="size-4"></i> View Rates
+              </a>
+              @if($canDelete)
+              <button type="button"
+                data-delete-rate
+                data-url="{{ route('rate-cards.destroy', $row->id) }}"
+                data-name="{{ $row->quotation?->docNo() }}"
+                class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-destructive-text transition-colors hover:bg-accent">
+                <i data-lucide="trash-2" class="size-4"></i> Delete
+              </button>
+              @endif
+            </div>
+          </td>
+        </tr>
+        @empty
+        <tr>
+          <td colspan="9" class="px-4 py-8 text-center text-muted-foreground">
+            Nothing sent for rates yet.
+            @if($canAdd)
+              <a href="{{ route('rate-cards.create') }}" class="font-medium text-primary-text hover:underline">Send a quotation's items to vendors</a>.
+            @endif
+          </td>
+        </tr>
+        @endforelse
+      </tbody>
+    </table>
+
+    <!-- Pages: shown only when the rows don't fit on one page -->
+    @if($rateRequests->hasPages())
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
+      <p>Showing {{ $rateRequests->firstItem() }} to {{ $rateRequests->lastItem() }} of {{ $rateRequests->total() }}</p>
+
+      <div class="flex items-center gap-2">
+        @if(!$rateRequests->onFirstPage())
+        <a href="{{ $rateRequests->previousPageUrl() }}" class="flex h-10 items-center rounded-lg border border-input px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+          Previous
+        </a>
+        @endif
+
+        <span>Page {{ $rateRequests->currentPage() }} of {{ $rateRequests->lastPage() }}</span>
+
+        @if($rateRequests->hasMorePages())
+        <a href="{{ $rateRequests->nextPageUrl() }}" class="flex h-10 items-center rounded-lg border border-input px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+          Next
+        </a>
+        @endif
+      </div>
+    </div>
+    @endif
+  </div>
+
+  <!-- Delete warning popup -->
+  <div id="delete-rate-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-rate-title">
+    <form id="delete-rate-form" method="POST" class="w-full max-w-md rounded-xl border border-border bg-card p-6 text-foreground shadow-lg">
+      @csrf
+      @method('DELETE')
+
+      <div class="flex items-start gap-3">
+        <div class="flex size-10 shrink-0 items-center justify-center rounded-full text-destructive-text" style="background: color-mix(in oklch, var(--destructive) 12%, transparent)">
+          <i data-lucide="triangle-alert" class="size-5"></i>
+        </div>
+        <div>
+          <h2 id="delete-rate-title" class="text-lg font-semibold">Delete Rate Request?</h2>
+          <p class="mt-1 text-sm text-muted-foreground">
+            The rates vendors filled for quotation <span id="delete-rate-name" class="font-medium text-foreground"></span> will be deleted,
+            and their links will stop working. This cannot be undone.
+          </p>
+        </div>
+      </div>
+
+      <div class="mt-6 flex justify-end gap-2">
+        <button type="button" data-delete-rate-cancel class="h-10 rounded-lg border border-input bg-background px-4 text-sm font-medium transition-colors hover:bg-accent">
+          Cancel
+        </button>
+        <button type="submit" class="h-10 rounded-lg bg-destructive px-4 text-sm font-medium text-white">
+          Delete
+        </button>
+      </div>
+    </form>
+  </div>
+
+@endsection
+
+@push('scripts')
+<script>
+  (function() {
+    var modal = document.getElementById("delete-rate-modal");
+    var form = document.getElementById("delete-rate-form");
+    var nameEl = document.getElementById("delete-rate-name");
+
+    function closeModal() {
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    document.addEventListener("click", function(e) {
+      var btn = e.target.closest("[data-delete-rate]");
+      if (btn) {
+        // Close the row's options menu first (the layout's menu script closes on Esc)
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        form.action = btn.dataset.url;
+        nameEl.textContent = btn.dataset.name;
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+        return;
+      }
+      if (e.target.closest("[data-delete-rate-cancel]") || e.target === modal) closeModal();
+    });
+
+    document.addEventListener("keydown", function(e) {
+      if (e.key === "Escape") closeModal();
+    });
+  })();
+</script>
+@endpush
