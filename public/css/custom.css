@@ -2158,10 +2158,48 @@ div:has(> .page-back) + p {
   vertical-align: middle;
 }
 
+/* Company logo / name on top of a printed View page (components/print-company-head): paper only */
+.print-only {
+  display: none;
+}
+
+.print-company-head {
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #5b4bd6;
+  color: #1f2430;
+  font-size: 12px;
+}
+
+.print-company-head img {
+  max-width: 140px;
+  max-height: 64px;
+  object-fit: contain;
+}
+
+.print-company-head p {
+  margin: 0;
+}
+
+.print-company-head .print-company-name {
+  font-size: 16px;
+  font-weight: 700;
+}
+
 /* ===== Print / PDF of a View page (components/print-button): only the page itself, no menus =====
    .no-print: anything that should not be on paper (buttons, messages). */
 @media print {
   @page { margin: 12mm; }
+
+  .print-only {
+    display: block;
+  }
+
+  .print-company-head {
+    display: flex;
+  }
 
   #app-sidebar,
   [data-sidebar-overlay],

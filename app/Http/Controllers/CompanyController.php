@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\Company;
 use App\Models\Address;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use App\Support\Access;
 use App\Support\FinancialYear;
 use Illuminate\Validation\Rule;
@@ -65,12 +66,25 @@ class CompanyController extends Controller
         // GST No., PAN and MSME No. in capitals; no numbers kept when not GST / MSME registered
         Company::tidyForm($request);
 
-        $request->validate(Company::formRules($company), Company::FORM_MESSAGES);
+        $request->validate(Company::formRules($company) + ['logo' => Company::LOGO_RULES], Company::FORM_MESSAGES + [
+            'logo.image' => 'The logo must be an image (PNG, JPG or WEBP).',
+            'logo.mimes' => 'The logo must be a PNG, JPG or WEBP image.',
+            'logo.max'   => 'The logo can be up to 1 MB.',
+        ]);
 
         $oldGst = $company->gst;
+        $oldLogo = $company->logo_path;
 
-        DB::transaction(function () use ($request, $company) {
-            $company->update(Company::formValues($request));
+        // A new logo replaces the old one; "Remove logo" takes it off
+        $logo = $oldLogo;
+        if ($request->hasFile('logo')) {
+            $logo = $request->file('logo')->store("company-logos/{$company->id}", 'local');
+        } elseif ($request->boolean('remove_logo')) {
+            $logo = null;
+        }
+
+        DB::transaction(function () use ($request, $company, $logo) {
+            $company->update(Company::formValues($request) + ['logo_path' => $logo]);
 
             // A company made before addresses were saved has none yet
             Address::updateOrCreate(
@@ -86,6 +100,10 @@ class CompanyController extends Controller
                 ]
             );
         });
+
+        if ($oldLogo && $oldLogo != $logo) {
+            Storage::disk('local')->delete($oldLogo);
+        }
 
         $message = $company->company_name . ' updated successfully.';
 

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class Company extends Model
@@ -142,6 +143,24 @@ class Company extends Model
         'msme_no.regex'             => 'Enter the Udyam Registration No. like UDYAM-UP-00-0000000.',
         'msme_category.required_if' => 'Choose the MSME category.',
     ];
+
+    // Logo upload of the company form: PNG / JPG / WEBP, up to 1 MB
+    public const LOGO_RULES = 'nullable|image|mimes:png,jpg,jpeg,webp|max:1024';
+
+    /**
+     * The logo as a data: URI, put straight in the page's <img>, so it prints / saves to PDF
+     * without a public link (the file is on the private local disk). Null when there is none.
+     */
+    public function logoDataUri()
+    {
+        if (!$this->logo_path || !Storage::disk('local')->exists($this->logo_path)) {
+            return null;
+        }
+
+        $disk = Storage::disk('local');
+
+        return 'data:' . $disk->mimeType($this->logo_path) . ';base64,' . base64_encode($disk->get($this->logo_path));
+    }
 
     // The company's billing address (saved with the company form)
     public function billingAddress()

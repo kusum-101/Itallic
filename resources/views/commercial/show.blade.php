@@ -36,6 +36,9 @@
   .page { max-width: 920px; margin: 24px auto; padding: 32px 36px; background: var(--paper); border-radius: 10px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
   header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px; padding-bottom: 16px; border-bottom: 3px solid var(--accent); }
   h1 { margin: 0; font-size: 22px; letter-spacing: .02em; }
+  .brand { display: flex; flex: 1 1 0; min-width: 0; align-items: flex-start; gap: 14px; }
+  .logo { flex-shrink: 0; max-width: 130px; max-height: 64px; object-fit: contain; }
+  .meta { flex-shrink: 0; }
   h2 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
   .meta { text-align: right; }
   .meta div { margin-top: 2px; }
@@ -71,11 +74,23 @@
     .parties, .strip, .bottom { grid-template-columns: minmax(0, 1fr); }
     .meta { text-align: left; }
   }
+  .item-name { overflow-wrap: anywhere; }
+  @page { size: A4; margin: 10mm; }
   @media print {
     :root { --ink: #1f2430; --muted: #646b7a; --line: #dfe2e8; --tint: #f4f5f8; --accent: #5b4bd6; --paper: #fff; }
-    body { background: #fff; }
+    body { background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .bar { display: none; }
-    .page { margin: 0; padding: 0; box-shadow: none; }
+    .page { max-width: none; margin: 0; padding: 0; border-radius: 0; box-shadow: none; }
+    header { flex-wrap: nowrap; }
+    /* The items table fits the paper width: no scroll, no min width, smaller text, long words wrap */
+    .table-wrap { overflow: visible; }
+    table { min-width: 0; font-size: 10.5px; }
+    th { padding: 6px 4px; font-size: 9.5px; }
+    td { padding: 6px 4px; }
+    td .small { font-size: 10px; }
+    tr { break-inside: avoid; }
+    thead { display: table-header-group; }
+    .bottom, .sign { break-inside: avoid; }
     .annexures { break-before: page; }
     .annexure-link { color: inherit; }
   }
@@ -122,10 +137,15 @@
 
   <div class="page">
     <header>
-      <div>
+      <div class="brand">
+        @if($logo = $company?->logoDataUri())
+          <img src="{{ $logo }}" alt="{{ $company->company_name }} logo" class="logo">
+        @endif
+        <div>
         <h1>{{ strtoupper($doc['label']) }}</h1>
         <p style="margin:6px 0 0;font-size:15px;font-weight:600">{{ $company?->company_name }}</p>
         @if($companyLine)<p class="small">{{ $companyLine }}</p>@endif
+        </div>
       </div>
       <div class="meta">
         <div><b>{{ $doc['noLabel'] }}</b> {{ $record->docNo() }}</div>
@@ -177,7 +197,7 @@
           <tr>
             <td>{{ $line->sort }}</td>
             <td><span class="type {{ $line->line_type == 'account' ? 'acc' : '' }}">{{ $line->line_type == 'account' ? 'Services' : 'Goods' }}</span></td>
-            <td><b>{{ $line->name }}</b>@if($line->specification)<br><span class="small" style="white-space:pre-line">{{ $line->specification }}</span>@endif</td>
+            <td class="item-name"><b>{{ $line->name }}</b>@if($line->specification)<br><span class="small" style="white-space:pre-line">{{ $line->specification }}</span>@endif</td>
             <td>{{ $line->hsn_code }}</td>
             <td>{{ $line->unit_name }}</td>
             <td class="num">{{ rtrim(rtrim(number_format((float) $line->qty, 3, '.', ''), '0'), '.') }}</td>

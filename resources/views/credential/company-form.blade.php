@@ -6,7 +6,7 @@
   $address = $company?->billingAddress;
 @endphp
 
-<form action="{{ $company ? route('company.update', $company->id) : '/company/register' }}" method="POST" class="form-card auth-grid">
+<form action="{{ $company ? route('company.update', $company->id) : '/company/register' }}" method="POST" enctype="multipart/form-data" class="form-card auth-grid">
   @csrf
   @if($company)
     @method('PUT')
@@ -114,6 +114,32 @@
     @enderror
   </div>
 
+  <!-- Logo (Alter Company): printed on the company's Quotation, Orders, Vouchers and their PDFs -->
+  @if($company)
+    @php $logo = $company->logoDataUri(); @endphp
+    <div class="col-full">
+      <label for="logo" class="block text-sm font-medium text-foreground">Company Logo</label>
+      <div class="mt-1.5 flex flex-wrap items-center gap-4">
+        <div class="flex items-center justify-center rounded-lg border border-input bg-background p-2" style="width: 9rem; height: 5rem">
+          <img id="logo-preview" src="{{ $logo }}" alt="Company logo" style="max-width: 100%; max-height: 100%; object-fit: contain; {{ $logo ? '' : 'display: none' }}">
+          <span id="logo-empty" class="text-xs text-muted-foreground" @if($logo) hidden @endif>No logo</span>
+        </div>
+        <div class="flex-1" style="min-width: 14rem">
+          <input type="file" id="logo" name="logo" accept="image/png,image/jpeg,image/webp" class="field-input py-1.5">
+          <p class="mt-1 text-xs text-muted-foreground">PNG, JPG or WEBP, up to 1 MB. Shown on printed / PDF documents.</p>
+          @if($logo)
+            <label class="mt-1.5 flex items-center gap-2 text-sm text-foreground">
+              <input type="checkbox" name="remove_logo" value="1" id="remove_logo" class="accent-primary"> Remove logo
+            </label>
+          @endif
+          @error('logo')
+            <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+          @enderror
+        </div>
+      </div>
+    </div>
+  @endif
+
   <!-- Address section -->
   <div class="auth-section col-full">Address</div>
 
@@ -218,5 +244,20 @@
 
     toggleGst();
     toggleMsme();
+
+    // Logo: show the picked image before saving
+    var logoInput = document.getElementById('logo');
+    if (logoInput) {
+      logoInput.addEventListener('change', function () {
+        var file = logoInput.files[0];
+        if (!file) return;
+        var preview = document.getElementById('logo-preview');
+        preview.src = URL.createObjectURL(file);
+        preview.style.display = '';
+        document.getElementById('logo-empty').hidden = true;
+        var remove = document.getElementById('remove_logo');
+        if (remove) remove.checked = false;
+      });
+    }
   })();
 </script>

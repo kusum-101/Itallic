@@ -170,13 +170,23 @@ class RateCardController extends Controller
         // As many L columns as the line with the most rates
         $levelCount = max(1, collect($levels)->max(fn ($rates) => $rates->count()) ?? 0);
 
-        return view('rate-card.show', compact('user', 'rateRequest', 'levels', 'levelCount'));
+        // Vendors of the company not sent to yet, for "Send to more vendors"
+        $moreVendors = $this->vendors(session('company_id'))->whereNotIn('id', $rateRequest->vendors->pluck('ledger_id')->filter())->values();
+
+        return view('rate-card.show', compact('user', 'rateRequest', 'levels', 'levelCount', 'moreVendors'));
     }
 
-    // Deadline: give more time (days / hours / minutes from now), or close it now (action=close)
+    /**
+     * action=close: close it now. action=add_vendors: send it to more vendors (vendors[], new_vendors[]),
+     * each gets its own link. Otherwise the deadline: days / hours / minutes from now.
+     */
     public function update(Request $request, $id)
     {
         $rateRequest = $this->find($id);
+
+        if ($request->action == 'add_vendors') {
+            return $this->addVendors($request, $rateRequest);
+        }
 
         if ($request->action == 'close') {
             $rateRequest->update(['deadline_at' => now()]);
@@ -209,22 +219,56 @@ class RateCardController extends Controller
         return redirect()->route('rate-cards.index')->with('success', 'Rate request of quotation ' . ($rateRequest->quotation?->docNo() ?? '') . ' deleted.');
     }
 
+    // More vendors on a request already sent: not one already on it (by name), and only while it is open
+    private function addVendors(Request $request, RateRequest $rateRequest)
+    {
+        if (!$rateRequest->isOpen()) {
+            return back()->with('error', 'The last date has passed. Give more time first, then add vendors.');
+        }
+
+        $request->validate([
+            'vendors'       => 'nullable|array',
+            'vendors.*'     => 'integer',
+            'new_vendors'   => 'nullable|array|max:50',
+            'new_vendors.*' => 'nullable|string|max:255',
+        ]);
+
+        $existing = $rateRequest->vendors->map(fn ($vendor) => strtolower($vendor->name))->all();
+
+        [$vendorRows, $errors] = $this->vendorRows($request, $rateRequest->company_id, $existing);
+
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        if (!$vendorRows) {
+            throw ValidationException::withMessages(['vendors' => 'Tick a vendor, or add one by name.']);
+        }
+
+        DB::transaction(function () use ($rateRequest, $vendorRows) {
+            foreach ($vendorRows as $row) {
+                $rateRequest->vendors()->create($row + ['token' => Str::random(48)]);
+            }
+        });
+
+        return back()->with('success', 'Added ' . count($vendorRows) . ' vendor(s): ' . implode(', ', array_column($vendorRows, 'name')) . '. Copy their links below and send them.');
+    }
+
     /**
      * The vendors to save, from the form: ticked vendors of the company and the new ones (by name).
-     * A name only once. Returns [rows, errors].
+     * A name only once, and not one in $names already (lower case). Returns [rows, errors].
      */
-    private function vendorRows(Request $request, $companyId)
+    private function vendorRows(Request $request, $companyId, array $names = [])
     {
         $rows = [];
         $errors = [];
-        $names = [];
 
         $ledgers = $this->vendors($companyId)->keyBy('id');
 
         foreach (array_unique(array_map('intval', (array) $request->input('vendors', []))) as $ledgerId) {
             $ledger = $ledgers->get($ledgerId);
 
-            if ($ledger) {
+            if ($ledger && !in_array(strtolower($ledger->name), $names)) {
                 $names[] = strtolower($ledger->name);
                 $rows[] = ['ledger_id' => $ledger->id, 'name' => $ledger->name];
             }

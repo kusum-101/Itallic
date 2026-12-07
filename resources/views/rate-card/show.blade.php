@@ -165,7 +165,14 @@
   @endif
 
   <!-- Vendors: filled or not, and their links -->
-  <h2 class="mt-6 text-base font-semibold text-foreground">Vendors</h2>
+  <div class="mt-6 flex flex-wrap items-center justify-between gap-3">
+    <h2 class="text-base font-semibold text-foreground">Vendors</h2>
+    @if($canEdit && $open)
+      <a href="#more-vendors" class="flex h-9 items-center gap-1.5 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+        <i data-lucide="user-plus" class="size-4"></i> Send to more vendors
+      </a>
+    @endif
+  </div>
   <div class="list-table mt-2 overflow-x-auto">
     <table class="chart-table w-full text-sm">
       <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
@@ -224,6 +231,83 @@
       </tbody>
     </table>
   </div>
+
+  <!-- Send to more vendors: ticked vendors of the company not on it yet, and new ones by name -->
+  @if($canEdit && $open)
+  @php
+    $tickedVendors = array_map('intval', (array) old('vendors', []));
+    $newVendors = array_values((array) old('new_vendors', ['']));
+  @endphp
+  <form id="more-vendors" action="{{ route('rate-cards.update', $rateRequest->id) }}" method="POST" class="mt-6 form-card">
+    @csrf
+    @method('PUT')
+    <input type="hidden" name="action" value="add_vendors">
+    <div class="form-card-head">Send to more vendors</div>
+    <p class="text-sm text-muted-foreground">Each new vendor gets its own link for the same items, until {{ $rateRequest->deadline_at->format('d-m-Y h:i A') }}.</p>
+
+    @if($moreVendors->isNotEmpty())
+      <input type="text" data-vendor-search placeholder="Search vendor" aria-label="Search vendor" class="mt-3 mb-2 {{ $input }}" style="max-width: 18rem">
+      <div class="max-h-80 overflow-auto">
+        <table class="form-table w-full text-sm">
+          <tbody>
+            @foreach($moreVendors as $vendor)
+            <tr data-vendor-row data-name="{{ strtolower($vendor->name) }}">
+              <td class="px-2 py-2">
+                <label class="flex cursor-pointer items-center gap-3">
+                  <input type="checkbox" name="vendors[]" value="{{ $vendor->id }}" data-vendor-check @checked(in_array($vendor->id, $tickedVendors)) class="size-4">
+                  <span class="font-medium text-foreground">{{ $vendor->name }}</span>
+                </label>
+              </td>
+            </tr>
+            @endforeach
+          </tbody>
+        </table>
+      </div>
+    @endif
+
+    <p class="mt-4 text-sm font-medium text-foreground">Other vendors (not in the system)</p>
+    <div data-new-vendors class="mt-2 space-y-2">
+      @foreach($newVendors as $i => $name)
+      <div data-new-vendor class="flex flex-wrap items-start gap-2">
+        <div class="min-w-48 flex-1">
+          <input type="text" name="new_vendors[{{ $i }}]" value="{{ is_string($name) ? $name : '' }}" maxlength="255" placeholder="Vendor name" aria-label="Vendor name" class="{{ $input }} w-full">
+          @error("new_vendors.$i")
+            <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+          @enderror
+        </div>
+        <button type="button" data-remove-vendor title="Remove" aria-label="Remove vendor" class="flex size-10 items-center justify-center rounded-lg border border-input text-destructive-text transition-colors hover:bg-accent">
+          <i data-lucide="x" class="size-4"></i>
+        </button>
+      </div>
+      @endforeach
+    </div>
+
+    @error('vendors')
+      <p class="mt-2 text-sm text-destructive-text">{{ $message }}</p>
+    @enderror
+
+    <div class="mt-3 flex flex-wrap gap-2">
+      <button type="button" data-add-vendor class="flex h-10 items-center gap-1.5 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+        <i data-lucide="plus" class="size-4"></i> Add another
+      </button>
+      <button type="submit" class="h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+        Add & Get Links
+      </button>
+    </div>
+  </form>
+
+  <!-- A new vendor row, copied by "Add another" (__i__ = its number) -->
+  <template id="new-vendor-template">
+    <div data-new-vendor class="flex flex-wrap items-start gap-2">
+      <div class="min-w-48 flex-1">
+        <input type="text" name="new_vendors[__i__]" maxlength="255" placeholder="Vendor name" aria-label="Vendor name" class="{{ $input }} w-full">
+      </div>
+      <button type="button" data-remove-vendor title="Remove" aria-label="Remove vendor" class="flex size-10 items-center justify-center rounded-lg border border-input text-destructive-text transition-colors hover:bg-accent">
+        <i data-lucide="x" class="size-4"></i>
+      </button>
+    </div>
+  </template>
+  @endif
 
   <!-- Deadline: more time or close now -->
   @if($canEdit)
@@ -289,5 +373,42 @@
       done();
     }
   });
+
+  // Send to more vendors: vendor search (ticked ones stay) and new vendor rows (one empty row always stays)
+  (function() {
+    var search = document.querySelector("[data-vendor-search]");
+    if (search) {
+      search.addEventListener("input", function() {
+        var term = search.value.trim().toLowerCase();
+        document.querySelectorAll("[data-vendor-row]").forEach(function(row) {
+          var ticked = row.querySelector("[data-vendor-check]").checked;
+          row.hidden = term !== "" && !ticked && row.dataset.name.indexOf(term) === -1;
+        });
+      });
+    }
+
+    var list = document.querySelector("[data-new-vendors]");
+    var template = document.getElementById("new-vendor-template");
+    if (!list || !template) return;
+
+    var next = list.querySelectorAll("[data-new-vendor]").length;
+
+    document.querySelector("[data-add-vendor]").addEventListener("click", function() {
+      list.insertAdjacentHTML("beforeend", template.innerHTML.replace(/__i__/g, next++));
+      if (window.lucide) window.lucide.createIcons();
+      list.lastElementChild.querySelector("input").focus();
+    });
+
+    list.addEventListener("click", function(e) {
+      var remove = e.target.closest("[data-remove-vendor]");
+      if (!remove) return;
+      var row = remove.closest("[data-new-vendor]");
+      if (list.querySelectorAll("[data-new-vendor]").length > 1) {
+        row.remove();
+      } else {
+        row.querySelector("input").value = "";
+      }
+    });
+  })();
 </script>
 @endpush
