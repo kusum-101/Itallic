@@ -114,6 +114,16 @@
                 <a role="menuitem" href="{{ route('users.edit', $member->id) }}" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent">
                   <i data-lucide="pencil" class="size-4"></i> Edit
                 </a>
+                @if(in_array($member->id, $passwordChangeable))
+                <button type="button" role="menuitem"
+                  data-password-user
+                  data-url="{{ route('users.password', $member->id) }}"
+                  data-id="{{ $member->id }}"
+                  data-name="{{ $member->name }}"
+                  class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-accent">
+                  <i data-lucide="key-round" class="size-4"></i> Change Password
+                </button>
+                @endif
                 <button type="button" role="menuitem"
                   data-delete-user
                   data-url="{{ route('users.destroy', $member->id) }}"
@@ -165,9 +175,95 @@
     </form>
   </div>
 
+  <!-- Change Password popup (owner only) -->
+  @if($passwordChangeable)
+  @php
+    $pwInput = 'mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20';
+    // After a failed save the popup opens again for the same user
+    $pwFailed = $errors->password->any() ? $members->firstWhere('id', old('password_user_id')) : null;
+  @endphp
+  <div id="password-user-modal" class="fixed inset-0 z-50 {{ $pwFailed ? 'flex' : 'hidden' }} items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="password-user-title">
+    <form id="password-user-form" method="POST" action="{{ $pwFailed ? route('users.password', $pwFailed->id) : '' }}" class="w-full max-w-md rounded-xl border border-border bg-card p-6 text-foreground shadow-lg">
+      @csrf
+      @method('PUT')
+      <input type="hidden" name="password_user_id" id="password-user-id" value="{{ $pwFailed?->id }}">
+
+      <div class="flex items-start gap-3">
+        <div class="flex size-10 shrink-0 items-center justify-center rounded-full text-primary" style="background: color-mix(in oklch, var(--primary) 12%, transparent)">
+          <i data-lucide="key-round" class="size-5"></i>
+        </div>
+        <div>
+          <h2 id="password-user-title" class="text-lg font-semibold">Change Password</h2>
+          <p class="mt-1 text-sm text-muted-foreground">
+            New password for <span id="password-user-name" class="font-medium text-foreground">{{ $pwFailed?->name }}</span>.
+          </p>
+        </div>
+      </div>
+
+      <div class="mt-5 space-y-4">
+        <div>
+          <label for="new-password" class="block text-sm font-medium text-foreground">New Password <span class="text-destructive-text">*</span></label>
+          <input type="password" id="new-password" name="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters" class="{{ $pwInput }}">
+          @error('password', 'password')
+            <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+          @enderror
+        </div>
+        <div>
+          <label for="new-password-confirmation" class="block text-sm font-medium text-foreground">Confirm Password <span class="text-destructive-text">*</span></label>
+          <input type="password" id="new-password-confirmation" name="password_confirmation" minlength="8" required autocomplete="new-password" placeholder="Type the password again" class="{{ $pwInput }}">
+        </div>
+      </div>
+
+      <div class="mt-6 flex justify-end gap-2">
+        <button type="button" data-password-user-cancel class="h-10 rounded-lg border border-input bg-background px-4 text-sm font-medium transition-colors hover:bg-accent">
+          Cancel
+        </button>
+        <button type="submit" class="h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+          Change Password
+        </button>
+      </div>
+    </form>
+  </div>
+  @endif
+
 @endsection
 
 @push('scripts')
+<script>
+  (function() {
+    var modal = document.getElementById("password-user-modal");
+    if (!modal) return;
+    var form = document.getElementById("password-user-form");
+    var nameEl = document.getElementById("password-user-name");
+    var idEl = document.getElementById("password-user-id");
+
+    function closeModal() {
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    document.addEventListener("click", function(e) {
+      var btn = e.target.closest("[data-password-user]");
+      if (btn) {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        form.reset();
+        form.querySelectorAll(".text-destructive-text.text-sm.mt-1").forEach(function(el) { el.remove(); });
+        form.action = btn.dataset.url;
+        idEl.value = btn.dataset.id;
+        nameEl.textContent = btn.dataset.name;
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+        document.getElementById("new-password").focus();
+        return;
+      }
+      if (e.target.closest("[data-password-user-cancel]") || e.target === modal) closeModal();
+    });
+
+    document.addEventListener("keydown", function(e) {
+      if (e.key === "Escape") closeModal();
+    });
+  })();
+</script>
 <script>
   (function() {
     var modal = document.getElementById("delete-user-modal");

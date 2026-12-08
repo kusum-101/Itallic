@@ -84,7 +84,8 @@
         </div>
       @endforeach
 
-      @unless($locked)
+      {{-- Password: set when adding; on Edit only the owner can change it --}}
+      @if(!$locked && (!$member || \App\Support\Access::isOwner()))
         <div>
           <label for="password" class="block text-sm font-medium text-foreground">
             Password @unless($member)<span class="text-destructive-text">*</span>@endunless
@@ -103,7 +104,7 @@
           <input type="password" id="password_confirmation" name="password_confirmation" minlength="8" autocomplete="new-password"
             placeholder="Type the password again" class="{{ $input }}" @required(!$member)>
         </div>
-      @endunless
+      @endif
 
       <div>
         <label for="access_role" class="block text-sm font-medium text-foreground">Role <span class="text-destructive-text">*</span></label>

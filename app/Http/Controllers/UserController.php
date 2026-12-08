@@ -44,7 +44,15 @@ class UserController extends Controller
 
         $moduleLabels = collect(Access::modules())->map(fn ($module) => $module['label']);
 
-        return view('user.list-user', compact('user', 'company', 'members', 'moduleLabels'));
+        // Change Password is the owner's alone, and only for someone whose login belongs to this
+        // company (one who also works elsewhere keeps their own password)
+        $passwordChangeable = Access::isOwner()
+            ? $members->filter(fn ($member) => $member->pivot->role !== 'owner'
+                && $member->id != session('user_id')
+                && !$this->inOtherCompanies($member))->pluck('id')->all()
+            : [];
+
+        return view('user.list-user', compact('user', 'company', 'members', 'moduleLabels', 'passwordChangeable'));
     }
 
     // Add User page
@@ -122,8 +130,12 @@ class UserController extends Controller
         if (!$sharedElsewhere) {
             $rules += $this->personalRules($member) + [
                 'email'    => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($member->id)],
-                'password' => 'nullable|string|min:8|confirmed',
             ];
+
+            // Only the owner sets another user's password
+            if (Access::isOwner()) {
+                $rules['password'] = 'nullable|string|min:8|confirmed';
+            }
         }
 
         $request->validate($rules, $this->messages());
@@ -133,7 +145,7 @@ class UserController extends Controller
                 $member->fill($this->personalValues($request));
 
                 // Blank password: the old one stays
-                if ($request->filled('password')) {
+                if (Access::isOwner() && $request->filled('password')) {
                     $member->password = Hash::make($request->password);
                 }
 
@@ -144,6 +156,29 @@ class UserController extends Controller
         });
 
         return redirect()->route('users.index')->with('success', $member->name . ' updated successfully.');
+    }
+
+    // Change Password (owner only): a new password for a user whose login belongs to this company
+    public function password(Request $request, $id)
+    {
+        if (!User::find(session('user_id'))) {
+            return redirect()->route('login');
+        }
+
+        abort_unless(Access::isOwner(), 403, 'Only the owner can change passwords.');
+
+        $member = $this->findManageable($id);
+
+        abort_if($this->inOtherCompanies($member), 403, 'This user also works in another company, so only they can change their password.');
+
+        $request->validateWithBag('password', [
+            'password' => 'required|string|min:8|confirmed',
+        ]);
+
+        $member->password = Hash::make($request->password);
+        $member->save();
+
+        return redirect()->route('users.index')->with('success', 'Password of ' . $member->name . ' changed.');
     }
 
     // Remove a user from this company. Someone in no other company (and with no company of their

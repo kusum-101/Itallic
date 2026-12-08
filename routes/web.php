@@ -135,7 +135,8 @@ Route::get('/terms/options', [TermController::class, 'options'])->name('terms.op
 Route::resource('terms', TermController::class)->except('show')->parameters(['terms' => 'id']);
 
 // User Master (owner / admin only): the current company's users, their role and the modules they may open
-// users.index, users.create, users.store, users.edit, users.update, users.destroy
+// users.index, users.create, users.store, users.edit, users.update, users.destroy, users.password (owner only)
+Route::put('users/{id}/password', [UserController::class, 'password'])->name('users.password');
 Route::resource('users', UserController::class)->except('show')->parameters(['users' => 'id']);
 
 // Department and Position masters (one controller, "type" says which): departments.index, .create, .store,
@@ -191,10 +192,10 @@ foreach (array_keys(StockVoucherController::TYPES) as $type) {
     Route::get("/$type/document/{id}", [StockVoucherController::class, 'document'])->whereNumber('id')->name("$type.document")->defaults('type', $type);
 }
 
-// Rate Card: a quotation's lines sent to vendors for rates; per line L1 = lowest and the Offer Price (RateCardController)
+// RFQ: a quotation's lines sent to vendors for rates; per line L1 = lowest and the Offer Price (RateCardController)
 // rate-cards.index, .create (?quotation={id}), .store, .show (comparison), .update (deadline), .destroy
 Route::resource('rate-cards', RateCardController::class)->except('edit')->parameters(['rate-cards' => 'id']);
-// Old link (the item-wise Rate Card before): the list
+// Old link (the item-wise RFQ before): the list
 Route::redirect('/rate-card', '/rate-cards')->name('rate-card');
 
 // The vendor's page from its link (no login; the token in the link is the key). At most 30 saves a minute
