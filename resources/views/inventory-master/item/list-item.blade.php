@@ -80,6 +80,8 @@
           <th class="px-4 py-3 text-start font-semibold">Stock Category</th>
           <th class="px-4 py-3 text-start font-semibold">HSN Code</th>
           <th class="px-4 py-3 text-start font-semibold">GST %</th>
+          <th class="px-4 py-3 text-end font-semibold">Sales Rate</th>
+          <th class="px-4 py-3 text-end font-semibold">Purchase Rate</th>
           <th class="px-4 py-3 text-end font-semibold">Opening Qty</th>
           <th class="px-4 py-3 text-end font-semibold">Opening Value</th>
           <th class="px-4 py-3 text-start font-semibold">Created Date</th>
@@ -98,6 +100,8 @@
           <td class="px-4 py-3 text-muted-foreground">{{ $item->stockCategory->name ?? '-' }}</td>
           <td class="px-4 py-3 text-muted-foreground">{{ $item->hsn_code ?? '-' }}</td>
           <td class="px-4 py-3 text-muted-foreground">{{ isset($item->gst_percent) ? (float) $item->gst_percent . '%' : '-' }}</td>
+          <td class="px-4 py-3 text-end text-muted-foreground whitespace-nowrap">{{ isset($item->sales_rate) ? '₹' . number_format($item->sales_rate, 2) : '-' }}</td>
+          <td class="px-4 py-3 text-end text-muted-foreground whitespace-nowrap">{{ isset($item->purchase_rate) ? '₹' . number_format($item->purchase_rate, 2) : '-' }}</td>
           {{-- Quantity with the unit's decimal places (12.500 Kg), or split for a compound unit (1 Box 6 Pcs) --}}
           <td class="px-4 py-3 text-end text-muted-foreground whitespace-nowrap">{{ $item->unit->formatQuantity($item->openings_sum_quantity ?? 0) }}</td>
           <td class="px-4 py-3 text-end text-muted-foreground">{{ number_format($item->openings_sum_value ?? 0, 2) }}</td>
@@ -130,7 +134,7 @@
         </tr>
         @empty
         <tr>
-          <td colspan="10" class="px-4 py-8 text-center text-muted-foreground">No items found.</td>
+          <td colspan="12" class="px-4 py-8 text-center text-muted-foreground">No items found.</td>
         </tr>
         @endforelse
 

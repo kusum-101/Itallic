@@ -13,8 +13,12 @@
        the server works the amounts out again. Tax: CGST + SGST when the Location (place of supply)
        is this company's state, else IGST. pv-* / qt-* classes: public/css/custom.css --}}
   @php
-    // What fills the form: the saved one, else the one it is made from
-    $q = $record ?? $source;
+    // What fills the form: the saved one, else the one it is made from, else the one being copied
+    // ("Copy details from" on Add Quotation: not its dates, status or client's PO No)
+    $copyFrom = $copyFrom ?? null;
+    $copyOptions = $copyOptions ?? null;
+    $q = $record ?? $source ?? $copyFrom;
+    $dated = $record ?? $source;
     $input = 'mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20';
     $readonly = 'mt-1.5 h-10 w-full cursor-not-allowed rounded-lg border border-input bg-muted px-3 text-sm text-muted-foreground outline-none';
     $textarea = 'mt-1.5 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20';
@@ -56,6 +60,37 @@
     @include('components.back', ['url' => route($doc['route'] . '.index')])
     <h1 class="text-xl font-bold tracking-tight text-foreground">{{ $record ? 'Edit ' . $doc['label'] . ' ' . $record->docNo() : 'Add ' . $doc['label'] }}</h1>
   </div>
+
+  {{-- Copy details from (Add Quotation): its own GET form; picking one reloads this page with ?copy=id --}}
+  @if($copyOptions !== null && !$record)
+  <form action="{{ route($doc['route'] . '.create') }}" method="GET" class="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-4">
+    <label for="copy_from" class="flex items-center gap-2 text-sm font-medium text-foreground">
+      <i data-lucide="copy" class="size-4 text-muted-foreground"></i> Copy details from
+    </label>
+    <select id="copy_from" name="copy" onchange="this.form.submit()" class="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm sm:w-96">
+      <option value="">Select {{ strtolower($doc['label']) }}</option>
+      @foreach($copyOptions as $option)
+        <option value="{{ $option->id }}" @selected($copyFrom?->id == $option->id)>{{ $option->docNo() }} · {{ $option->client->name ?? '-' }} · {{ $option->docDate()?->format('d-m-Y') }} · ₹{{ number_format($option->total_amount, 2) }}</option>
+      @endforeach
+    </select>
+    @if($copyFrom)
+      <a href="{{ route($doc['route'] . '.create') }}" class="flex h-10 items-center rounded-lg border border-input px-4 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+        Clear
+      </a>
+    @endif
+  </form>
+
+  @if($copyFrom)
+  <div class="mt-3 flex items-start gap-2 rounded-lg border border-primary bg-accent px-3 py-3 text-sm text-foreground">
+    <i data-lucide="info" class="size-4 shrink-0 text-primary-text"></i>
+    <p>
+      <span class="font-medium text-primary-text">Copied from {{ $copyFrom->docNo() }}:</span>
+      its client, addresses, lines, terms and other details are filled in below. Set the dates, change what is different, and Submit.
+      {{ $copyFrom->docNo() }} itself is not changed.
+    </p>
+  </div>
+  @endif
+  @endif
 
   @if($source)
   <div class="mt-3 rounded-lg border border-border px-4 py-2" style="background: color-mix(in oklch, var(--primary) 8%, transparent)">
@@ -127,7 +162,7 @@
     <div>
       <label for="completion_date" class="{{ $label }}">{{ $doc['secondDateLabel'] }} {!! $required !!}</label>
       {{-- From a quotation: its Completion Date --}}
-      <input type="date" id="completion_date" name="second_date" required value="{{ old('second_date', $q?->secondDate()?->format('Y-m-d')) }}" class="{{ $input }}">
+      <input type="date" id="completion_date" name="second_date" required value="{{ old('second_date', $dated?->secondDate()?->format('Y-m-d')) }}" class="{{ $input }}">
     </div>
 
     <div>
@@ -242,7 +277,7 @@
 
     <div>
       <label for="po_no" class="{{ $label }}">{{ $doc['refLabel'] }}</label>
-      <input type="text" id="po_no" name="po_no" value="{{ old('po_no', $q?->po_no) }}" maxlength="100" placeholder="{{ $doc['refPlaceholder'] }}" class="{{ $input }}">
+      <input type="text" id="po_no" name="po_no" value="{{ old('po_no', $dated?->po_no) }}" maxlength="100" placeholder="{{ $doc['refPlaceholder'] }}" class="{{ $input }}">
     </div>
 
     {{-- Proforma Invoice: Quotation / Sales Order only --}}
@@ -632,7 +667,8 @@
       });
     }
 
-    // Inventory item picked: its HSN, UOM and GST %
+    // Inventory item picked: its HSN, UOM, GST % and Rate (the item's Sales Rate, or Purchase Rate on a
+    // Purchase / Work Order; it can be changed after)
     function fillFromItem() {
       if (lineType.value !== "inventory") return;
       var item = findById(items, lineItem.value);
@@ -640,6 +676,7 @@
       if (item.hsn) hsn.value = item.hsn;
       if (item.unit_id) unit.value = String(item.unit_id);
       if (item.gst !== null && lineTax.querySelector('option[value="' + item.gst + '"]')) lineTax.value = String(item.gst);
+      if (item.rate !== null && item.rate > 0) rate.value = item.rate.toFixed(2);
       calculate();
     }
 

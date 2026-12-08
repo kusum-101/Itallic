@@ -231,6 +231,9 @@ class ItemController extends Controller
             'stock_category_id' => ['nullable', Rule::exists('stock_categories', 'id')->where('company_id', $companyId)],
             'hsn_code'          => 'nullable|string|max:8',
             'gst_percent'       => 'nullable|numeric|min:0|max:100',
+            // Per unit, before GST
+            'sales_rate'        => 'nullable|numeric|min:0|max:9999999999999.99',
+            'purchase_rate'     => 'nullable|numeric|min:0|max:9999999999999.99',
         ], [
             'name.unique'      => 'An item with this name already exists.',
             'unit_id.required' => 'Please select the unit.',
@@ -251,6 +254,8 @@ class ItemController extends Controller
             'stock_category_id' => $request->stock_category_id,
             'hsn_code'          => $request->hsn_code,
             'gst_percent'       => $request->gst_percent,
+            'sales_rate'        => $request->sales_rate,
+            'purchase_rate'     => $request->purchase_rate,
         ];
     }
 

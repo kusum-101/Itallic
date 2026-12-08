@@ -168,6 +168,25 @@
       @enderror
     </div>
 
+    {{-- The item's usual rates, per unit before GST (optional) --}}
+    @foreach(['sales_rate' => 'Sales Rate', 'purchase_rate' => 'Purchase Rate'] as $field => $title)
+    <div>
+      <label for="{{ $field }}" class="block text-sm font-medium text-foreground">{{ $title }} (₹)</label>
+      <input
+        type="number"
+        id="{{ $field }}"
+        name="{{ $field }}"
+        value="{{ old($field, isset($fill->$field) ? (float) $fill->$field : '') }}"
+        step="0.01"
+        min="0"
+        placeholder="Per unit, before GST"
+        class="mt-1.5 h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">
+      @error($field)
+        <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+      @enderror
+    </div>
+    @endforeach
+
     <!-- Opening Stock rows (one per godown) -->
     @include('inventory-master.item.opening-stock')
 

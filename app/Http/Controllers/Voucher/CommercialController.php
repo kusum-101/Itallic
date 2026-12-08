@@ -134,8 +134,12 @@ abstract class CommercialController extends Controller
         return view('commercial.list', compact('user', 'doc', 'records'));
     }
 
-    // Add page. $source: another document to start from (e.g. the quotation of a new Sales Order)
-    protected function createPage(?CommercialDocument $source = null)
+    /**
+     * Add page. $source: another document to start from (e.g. the quotation of a new Sales Order).
+     * $copyOptions (Quotation's "Copy details from"): the saved ones of this kind that can be copied, and
+     * $copyFrom the one picked: the form starts with its client, lines, terms and other details.
+     */
+    protected function createPage(?CommercialDocument $source = null, $copyOptions = null, ?CommercialDocument $copyFrom = null)
     {
         $user = User::find(session('user_id'));
 
@@ -157,8 +161,12 @@ abstract class CommercialController extends Controller
             $source->load('lines', 'terms');
         }
 
+        if ($copyFrom) {
+            $copyFrom->load('lines', 'terms');
+        }
+
         return view('commercial.form', array_merge(
-            compact('user', 'doc', 'record', 'source', 'number'),
+            compact('user', 'doc', 'record', 'source', 'number', 'copyOptions', 'copyFrom'),
             $this->formData($companyId),
             $this->extraFormData($companyId, $record, $source)
         ));
@@ -324,18 +332,27 @@ abstract class CommercialController extends Controller
         $company = Company::find($companyId);
         $customers = $this->clientsQuery($companyId)->orderBy('name')->get();
 
-        // Inventory lines: the company's items, with what fills the line (HSN, GST %, unit)
+        // Inventory lines: the company's items, with what fills the line (HSN, GST %, unit, rate).
+        // Rate: the item's Purchase Rate on a supplier's document (Purchase / Work Order), else its Sales Rate;
+        // it can still be changed on the line
+        $purchaseSide = in_array('Sundry Creditors', $this->doc()['partyGroups'], true);
+
         $items = Item::where('company_id', $companyId)
             ->with('unit.secondUnit')
             ->orderBy('name')
             ->get()
-            ->map(fn ($item) => [
-                'id'      => $item->id,
-                'name'    => $item->name,
-                'hsn'     => $item->hsn_code,
-                'gst'     => $item->gst_percent !== null ? (float) $item->gst_percent : null,
-                'unit_id' => $item->unit?->quantityUnit()?->id,
-            ]);
+            ->map(function ($item) use ($purchaseSide) {
+                $rate = $purchaseSide ? $item->purchase_rate : $item->sales_rate;
+
+                return [
+                    'id'      => $item->id,
+                    'name'    => $item->name,
+                    'hsn'     => $item->hsn_code,
+                    'gst'     => $item->gst_percent !== null ? (float) $item->gst_percent : null,
+                    'unit_id' => $item->unit?->quantityUnit()?->id,
+                    'rate'    => $rate !== null ? (float) $rate : null,
+                ];
+            });
 
         $accounts = $this->accountsQuery($companyId)->orderBy('name')->get(['id', 'name']);
 
