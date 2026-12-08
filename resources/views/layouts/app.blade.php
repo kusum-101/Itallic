@@ -83,7 +83,7 @@
     @include('components.footer')
   </div>
 
-  <!-- Row action menus: click the 3-line button to show the options, click outside / Esc to close.
+  <!-- Row action menus: click the options button to show the options, click outside / Esc to close.
        The panel is position:fixed so it is not cut off by the table's overflow scroll. -->
   <script>
     (function() {
@@ -119,7 +119,8 @@
           if (!wasOpen) openMenu(toggle, panel);
           return;
         }
-        if (!e.target.closest("[data-action-menu-panel]")) closeMenu();
+        // Outside the menu, or on one of its options (e.g. Delete opens its popup): close the menu
+        if (!e.target.closest("[data-action-menu-panel]") || e.target.closest("[role=menuitem]")) closeMenu();
       });
 
       document.addEventListener("keydown", function(e) {

@@ -165,12 +165,12 @@
           <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $row->created_at->format('d-m-Y h:i A') }}</td>
           <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $row->creator->name ?? '-' }}</td>
 
-          <!-- Options for this voucher: 3-line button opens a small menu.
+          <!-- Options for this voucher: options button opens a small menu.
                A verified voucher is locked: Edit and Delete come back after "Unverify" -->
           <td class="px-4 py-3">
             <div data-action-menu>
-              <button type="button" data-action-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Actions" class="flex size-8 items-center justify-center rounded-lg border border-input text-foreground transition-colors hover:bg-accent">
-                <i data-lucide="menu" class="size-4"></i>
+              <button type="button" data-action-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Actions" class="action-menu-toggle">
+                <i data-lucide="sliders-horizontal" class="size-4"></i>
               </button>
 
               <div data-action-menu-panel role="menu" class="fixed z-50 hidden min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">

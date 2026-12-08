@@ -162,19 +162,24 @@
           </td>
 
           <td class="px-4 py-3">
-            <div class="row-actions">
-              <a href="{{ route('rate-cards.show', $row->id) }}" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent">
-                <i data-lucide="eye" class="size-4"></i> View Rates
-              </a>
-              @if($canDelete)
-              <button type="button"
-                data-delete-rate
-                data-url="{{ route('rate-cards.destroy', $row->id) }}"
-                data-name="{{ $row->quotation?->docNo() }}"
-                class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-destructive-text transition-colors hover:bg-accent">
-                <i data-lucide="trash-2" class="size-4"></i> Delete
+            <div class="flex justify-end" data-action-menu>
+              <button type="button" data-action-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Actions" class="action-menu-toggle">
+                <i data-lucide="sliders-horizontal" class="size-4"></i>
               </button>
-              @endif
+              <div data-action-menu-panel role="menu" class="fixed z-50 hidden min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
+                <a role="menuitem" href="{{ route('rate-cards.show', $row->id) }}" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent">
+                  <i data-lucide="eye" class="size-4"></i> View Rates
+                </a>
+                @if($canDelete)
+                <button type="button" role="menuitem"
+                  data-delete-rate
+                  data-url="{{ route('rate-cards.destroy', $row->id) }}"
+                  data-name="{{ $row->quotation?->docNo() }}"
+                  class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-destructive-text transition-colors hover:bg-accent">
+                  <i data-lucide="trash-2" class="size-4"></i> Delete
+                </button>
+                @endif
+              </div>
             </div>
           </td>
         </tr>

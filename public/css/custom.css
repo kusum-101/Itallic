@@ -579,7 +579,7 @@ html.sidebar-collapsed [data-nav] > div {
 /* ===== List pages (Chart of Accounts look) =====
    .list-toolbar  -> the filters, the top part of the card
    .list-table    -> the table under them, the bottom part of the same card
-   .row-actions   -> a row's links on the right: Edit | Copy | Delete
+   .action-menu-toggle -> a row's options button on the right, opens its menu
    The table itself uses .chart-table (above). */
 .list-toolbar {
   padding: 0.75rem;
@@ -600,47 +600,24 @@ html.sidebar-collapsed [data-nav] > div {
   border-bottom: 0;
 }
 
-.row-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  white-space: nowrap;
-}
-
-.row-actions > a,
-.row-actions > button {
+/* A row's options button (sliders icon): opens its menu of View / Edit / Delete ... */
+.action-menu-toggle {
   display: inline-flex;
-  width: auto;
-  padding: 0 0.6rem;
-  border-radius: 0;
-  background: none;
-  font-size: 0.8125rem;
-  line-height: 1.1;
-  color: var(--primary-text);
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: color-mix(in oklch, var(--primary) 10%, var(--card));
+  color: var(--foreground);
+  cursor: pointer;
+  transition: background-color 0.15s;
 }
 
-.row-actions > :last-child {
-  padding-right: 0;
-}
-
-/* A thin line between two links */
-.row-actions > * + * {
-  border-left: 1px solid var(--border);
-}
-
-.row-actions > *:hover {
-  background: none;
-  text-decoration: underline;
-}
-
-.row-actions > .text-destructive-text {
-  color: var(--destructive-text);
-}
-
-/* Links only, no icons */
-.row-actions svg,
-.row-actions i {
-  display: none;
+.action-menu-toggle:hover,
+.action-menu-toggle[aria-expanded="true"] {
+  background: color-mix(in oklch, var(--primary) 20%, var(--card));
 }
 
 /* A heading marked text-end (Actions, Ledgers, amounts) sits on the right, over its values */

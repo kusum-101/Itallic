@@ -82,20 +82,25 @@
           <td class="px-4 py-3 text-muted-foreground">{{ $stockGroup->parent->name ?? 'Primary' }}</td>
           <td class="px-4 py-3 text-muted-foreground">{{ $stockGroup->created_at->format('d-m-Y h:i A') }}</td>
 
-          <!-- Options for this stock group: 3-line button opens a small menu -->
+          <!-- Options for this stock group: options button opens a small menu -->
           <td class="px-4 py-3">
-            <div class="row-actions">
-                <a href="{{ route('stock-groups.edit', $stockGroup->id) }}" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent">
-                  <i data-lucide="pencil" class="size-4"></i> Edit
-                </a>
-                <button type="button"
-                  data-delete-stock-group
-                  data-url="{{ route('stock-groups.destroy', $stockGroup->id) }}"
-                  data-name="{{ $stockGroup->name }}"
-                  class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-destructive-text transition-colors hover:bg-accent">
-                  <i data-lucide="trash-2" class="size-4"></i> Delete
-                </button>
+            <div class="flex justify-end" data-action-menu>
+              <button type="button" data-action-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="Actions" class="action-menu-toggle">
+                <i data-lucide="sliders-horizontal" class="size-4"></i>
+              </button>
+              <div data-action-menu-panel role="menu" class="fixed z-50 hidden min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg">
+                  <a role="menuitem" href="{{ route('stock-groups.edit', $stockGroup->id) }}" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors hover:bg-accent">
+                    <i data-lucide="pencil" class="size-4"></i> Edit
+                  </a>
+                  <button type="button" role="menuitem"
+                    data-delete-stock-group
+                    data-url="{{ route('stock-groups.destroy', $stockGroup->id) }}"
+                    data-name="{{ $stockGroup->name }}"
+                    class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-destructive-text transition-colors hover:bg-accent">
+                    <i data-lucide="trash-2" class="size-4"></i> Delete
+                  </button>
               </div>
+            </div>
           </td>
         </tr>
         @empty
