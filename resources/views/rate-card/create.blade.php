@@ -101,7 +101,7 @@
         <p class="text-sm text-muted-foreground">No vendors (Sundry Creditors ledgers) yet. Add new vendors by name below.</p>
       @else
         <input type="text" data-vendor-search placeholder="Search vendor" aria-label="Search vendor" class="mb-2 {{ $input }}" style="max-width: 18rem">
-        <div class="max-h-80 overflow-auto">
+        <div class="max-h-80 overflow-y-auto">
           <table class="form-table w-full text-sm">
             <tbody>
               @foreach($vendors as $vendor)

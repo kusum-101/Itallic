@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Voucher\SalesOrderController;
 use App\Models\Group;
 use App\Models\Ledger;
 use App\Models\Quotation;
@@ -37,7 +38,21 @@ class RateCardController extends Controller
             return redirect()->route('login');
         }
 
+        // Quotations not sent for rates yet (not rejected / cancelled), so it shows whose are left.
+        // Filter "Not sent yet" shows only these; "Open" / "Closed" only the rate requests.
+        $notSent = $request->status && $request->status != 'not_sent' ? collect() : Quotation::where('company_id', session('company_id'))
+            ->whereDoesntHave('rateRequests')
+            ->whereNotIn('status', SalesOrderController::CLOSED_QUOTATION)
+            ->with('client')
+            ->withCount('lines')
+            ->when($request->search, fn ($query, $search) => $query->where(fn ($query) => $query
+                ->where('quotation_no', 'like', "%{$search}%")
+                ->orWhereHas('client', fn ($query) => $query->where('name', 'like', "%{$search}%"))))
+            ->latest('id')
+            ->get();
+
         $rateRequests = RateRequest::where('company_id', session('company_id'))
+            ->when($request->status == 'not_sent', fn ($query) => $query->whereRaw('0 = 1'))
             ->with('quotation.client', 'lines.rates.vendor')
             ->withCount(['vendors', 'vendors as replied_count' => fn ($query) => $query->whereNotNull('submitted_at')])
             ->when($request->search, function ($query, $search) {
@@ -52,7 +67,7 @@ class RateCardController extends Controller
             ->paginate(self::PER_PAGE)
             ->withQueryString();
 
-        return view('rate-card.list', compact('user', 'rateRequests'));
+        return view('rate-card.list', compact('user', 'rateRequests', 'notSent'));
     }
 
     // Send for rates: pick a quotation (?quotation=id), its lines, the vendors and the deadline

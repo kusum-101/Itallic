@@ -8,7 +8,8 @@
   $order = $isQuotation ? $record->salesOrder : null;
   $canMakeOrder = $isQuotation && !$order && !in_array($record->status, \App\Http\Controllers\Voucher\SalesOrderController::CLOSED_QUOTATION);
   $inter = (float) $record->igst > 0;
-  $companyLine = collect([$companyAddress->address ?? null, $companyAddress->city ?? null, $companyAddress->state ?? null])->filter()->join(', ');
+  $companyLine = collect([$companyAddress->address ?? null, $companyAddress->city ?? null, $companyAddress->state ?? null])->filter()->join(', ')
+    . (!empty($companyAddress->pin_code) ? ' - ' . $companyAddress->pin_code : '');
   // Scope of Work can be long: the table says "Annexure 1, 2 ..." and the full text is printed below.
   // Numbered in line order, only the lines that have a scope: [line id => annexure number]
   $annexures = $record->lines->filter(fn ($line) => trim((string) $line->scope_of_work) !== '')
@@ -75,6 +76,8 @@
     .meta { text-align: left; }
   }
   .item-name { overflow-wrap: anywhere; }
+  /* Item name in normal text; its specification (e.g. Approved Make) below it in bold */
+  .item-name .spec { display: inline-block; margin-top: 2px; color: var(--ink); font-weight: 700; white-space: pre-line; }
   @page { size: A4; margin: 10mm; }
   @media print {
     :root { --ink: #1f2430; --muted: #646b7a; --line: #dfe2e8; --tint: #f4f5f8; --accent: #5b4bd6; --paper: #fff; }
@@ -197,7 +200,7 @@
           <tr>
             <td>{{ $line->sort }}</td>
             <td><span class="type {{ $line->line_type == 'account' ? 'acc' : '' }}">{{ $line->line_type == 'account' ? 'Services' : 'Goods' }}</span></td>
-            <td class="item-name"><b>{{ $line->name }}</b>@if($line->specification)<br><span class="small" style="white-space:pre-line">{{ $line->specification }}</span>@endif</td>
+            <td class="item-name"><span>{{ $line->name }}</span>@if($line->specification)<br><span class="small spec">{{ $line->specification }}</span>@endif</td>
             <td>{{ $line->hsn_code }}</td>
             <td>{{ $line->unit_name }}</td>
             <td class="num">{{ rtrim(rtrim(number_format((float) $line->qty, 3, '.', ''), '0'), '.') }}</td>

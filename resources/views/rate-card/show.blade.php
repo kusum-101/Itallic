@@ -247,7 +247,7 @@
 
     @if($moreVendors->isNotEmpty())
       <input type="text" data-vendor-search placeholder="Search vendor" aria-label="Search vendor" class="mt-3 mb-2 {{ $input }}" style="max-width: 18rem">
-      <div class="max-h-80 overflow-auto">
+      <div class="max-h-80 overflow-y-auto">
         <table class="form-table w-full text-sm">
           <tbody>
             @foreach($moreVendors as $vendor)

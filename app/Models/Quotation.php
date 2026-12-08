@@ -29,4 +29,10 @@ class Quotation extends CommercialDocument
     {
         return $this->hasOne(SalesOrder::class);
     }
+
+    // Its lines sent to vendors for rates (Rate Card)
+    public function rateRequests()
+    {
+        return $this->hasMany(RateRequest::class);
+    }
 }

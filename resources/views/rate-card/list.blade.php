@@ -48,6 +48,7 @@
       <option value="">All</option>
       <option value="open" @selected(request('status') == 'open')>Open (vendors can fill)</option>
       <option value="closed" @selected(request('status') == 'closed')>Closed</option>
+      <option value="not_sent" @selected(request('status') == 'not_sent')>Not sent yet</option>
     </select>
 
     <div class="filter-buttons">
@@ -65,8 +66,65 @@
     </div>
   </form>
 
-  <!-- Rate requests table -->
-  <div class="list-table overflow-x-auto">
+  <!-- Quotations not sent for rates yet (not rejected / cancelled) -->
+  @if($notSent->isNotEmpty() || request('status') == 'not_sent')
+  <h2 class="mt-4 flex items-center gap-2 text-base font-semibold text-foreground">
+    Not sent for rates yet
+    <span class="status-badge not-verified">{{ $notSent->count() }}</span>
+  </h2>
+  <div class="list-table mt-2 overflow-x-auto">
+    <table class="chart-table w-full text-sm">
+      <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+        <tr>
+          <th class="px-4 py-3 text-start font-semibold">S.No.</th>
+          <th class="px-4 py-3 text-start font-semibold">Quotation</th>
+          <th class="px-4 py-3 text-start font-semibold">Date</th>
+          <th class="px-4 py-3 text-start font-semibold">Client</th>
+          <th class="px-4 py-3 text-start font-semibold">Status</th>
+          <th class="px-4 py-3 text-end font-semibold">Items</th>
+          <th class="px-4 py-3 text-end font-semibold">Amount</th>
+          <th class="px-4 py-3 text-end font-semibold">Rate Card</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        @forelse($notSent as $quotation)
+        <tr>
+          <td class="px-4 py-3 text-muted-foreground">{{ $loop->iteration }}</td>
+          <td class="whitespace-nowrap px-4 py-3 font-medium text-foreground">
+            <a href="{{ route('quotations.show', $quotation->id) }}" class="hover:underline">{{ $quotation->docNo() }}</a>
+          </td>
+          <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $quotation->quotation_date?->format('d-m-Y') }}</td>
+          <td class="px-4 py-3 text-foreground">{{ $quotation->client?->name ?? '-' }}</td>
+          <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $quotation->status }}</td>
+          <td class="px-4 py-3 text-end text-foreground">{{ $quotation->lines_count }}</td>
+          <td class="whitespace-nowrap px-4 py-3 text-end text-foreground">₹{{ number_format($quotation->total_amount, 2) }}</td>
+          <td class="px-4 py-3 text-end">
+            @if($canAdd)
+              <a href="{{ route('rate-cards.create', ['quotation' => $quotation->id]) }}" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+                <i data-lucide="send" class="size-4"></i> Send for Rates
+              </a>
+            @else
+              <span class="status-badge not-verified">Not sent</span>
+            @endif
+          </td>
+        </tr>
+        @empty
+        <tr>
+          <td colspan="8" class="px-4 py-8 text-center text-muted-foreground">Every quotation has been sent for rates.</td>
+        </tr>
+        @endforelse
+      </tbody>
+    </table>
+  </div>
+  @endif
+
+  <!-- Rate requests table (hidden when only "Not sent yet" is asked for) -->
+  @if(request('status') != 'not_sent')
+  <h2 class="mt-6 flex items-center gap-2 text-base font-semibold text-foreground">
+    Sent for rates
+    <span class="status-badge verified">{{ $rateRequests->total() }}</span>
+  </h2>
+  <div class="list-table mt-2 overflow-x-auto">
     <table class="chart-table w-full text-sm">
 
       <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
@@ -156,6 +214,7 @@
     </div>
     @endif
   </div>
+  @endif
 
   <!-- Delete warning popup -->
   <div id="delete-rate-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-rate-title">
