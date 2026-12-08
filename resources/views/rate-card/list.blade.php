@@ -1,11 +1,11 @@
 @extends('layouts.app')
 
-@section('title', 'Rate Card')
+@section('title', 'RFQ')
 
 @section('content')
 
-  {{-- Rate Card (RateCardController): every rate request (a quotation's lines sent to vendors), newest first.
-       View opens the comparison: per line L1 / L2 / L3 ... and the Offer Price (the lowest). --}}
+  {{-- RFQ (RateCardController): every rate request (a quotation's lines sent to vendors), newest first.
+       View opens the comparison: per line L1 / L2 / L3 ... and the Final Rate (picked, else the lowest). --}}
   @php
     $canAdd = \App\Support\Access::allowsRoute('rate-cards.create');
     $canDelete = \App\Support\Access::allowsRoute('rate-cards.destroy');
@@ -16,9 +16,9 @@
     <div>
       <div class="flex items-center gap-2">
         @include('components.back', ['url' => route('dashboardUser')])
-        <h1 class="text-xl font-bold tracking-tight text-foreground">Rate Card</h1>
+        <h1 class="text-xl font-bold tracking-tight text-foreground">RFQ</h1>
       </div>
-      <p class="mt-0.5 text-sm text-muted-foreground">A quotation's items sent to vendors for their rates. Per item the lowest rate is L1 and the Offer Price. &nbsp;|&nbsp; Total : {{ $rateRequests->total() }}</p>
+      <p class="mt-0.5 text-sm text-muted-foreground">A quotation's items sent to vendors for their rates. Per item the lowest rate is L1; the Final Rate is the one you fix (L1 until you pick one). &nbsp;|&nbsp; Total : {{ $rateRequests->total() }}</p>
     </div>
   </div>
 
@@ -60,7 +60,7 @@
       </a>
       @if($canAdd)
       <a href="{{ route('rate-cards.create') }}" class="flex h-10 items-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
-        <i data-lucide="send" class="size-4"></i> Send for Rates
+        <i data-lucide="send" class="size-4"></i> Send RFQ
       </a>
       @endif
     </div>
@@ -77,13 +77,13 @@
       <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
         <tr>
           <th class="px-4 py-3 text-start font-semibold">S.No.</th>
-          <th class="px-4 py-3 text-start font-semibold">Quotation</th>
+          <th class="px-4 py-3 text-start font-semibold">Quotation / Title</th>
           <th class="px-4 py-3 text-start font-semibold">Date</th>
           <th class="px-4 py-3 text-start font-semibold">Client</th>
           <th class="px-4 py-3 text-start font-semibold">Status</th>
           <th class="px-4 py-3 text-end font-semibold">Items</th>
           <th class="px-4 py-3 text-end font-semibold">Amount</th>
-          <th class="px-4 py-3 text-end font-semibold">Rate Card</th>
+          <th class="px-4 py-3 text-end font-semibold">RFQ</th>
         </tr>
       </thead>
       <tbody class="divide-y divide-border">
@@ -101,7 +101,7 @@
           <td class="px-4 py-3 text-end">
             @if($canAdd)
               <a href="{{ route('rate-cards.create', ['quotation' => $quotation->id]) }}" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
-                <i data-lucide="send" class="size-4"></i> Send for Rates
+                <i data-lucide="send" class="size-4"></i> Send RFQ
               </a>
             @else
               <span class="status-badge not-verified">Not sent</span>
@@ -130,13 +130,13 @@
       <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
         <tr>
           <th class="px-4 py-3 text-start font-semibold">S.No.</th>
-          <th class="px-4 py-3 text-start font-semibold">Quotation</th>
+          <th class="px-4 py-3 text-start font-semibold">Quotation / Title</th>
           <th class="px-4 py-3 text-start font-semibold">Client</th>
           <th class="px-4 py-3 text-start font-semibold">Sent On</th>
           <th class="px-4 py-3 text-start font-semibold">Last Date</th>
           <th class="px-4 py-3 text-end font-semibold">Items</th>
           <th class="px-4 py-3 text-end font-semibold">Vendors Replied</th>
-          <th class="px-4 py-3 text-end font-semibold">Offer Total</th>
+          <th class="px-4 py-3 text-end font-semibold">Final Total</th>
           <th class="px-4 py-3 text-end font-semibold">Actions</th>
         </tr>
       </thead>
@@ -146,9 +146,9 @@
         <tr>
           <td class="px-4 py-3 text-muted-foreground">{{ $rateRequests->firstItem() + $loop->index }}</td>
           <td class="whitespace-nowrap px-4 py-3 font-medium text-foreground">
-            <a href="{{ route('rate-cards.show', $row->id) }}" class="hover:underline">{{ $row->quotation?->docNo() ?? '-' }}</a>
+            <a href="{{ route('rate-cards.show', $row->id) }}" class="hover:underline">{{ $row->label() }}</a>
           </td>
-          <td class="px-4 py-3 text-foreground">{{ $row->quotation?->client?->name ?? '-' }}</td>
+          <td class="px-4 py-3 text-foreground">{{ $row->quotation ? ($row->quotation->client?->name ?? '-') : 'Without quotation' }}</td>
           <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $row->created_at->format('d-m-Y h:i A') }}</td>
           <td class="whitespace-nowrap px-4 py-3">
             <p class="text-foreground">{{ $row->deadline_at->format('d-m-Y h:i A') }}</p>
@@ -157,7 +157,7 @@
           <td class="px-4 py-3 text-end text-foreground">{{ $row->lines->count() }}</td>
           <td class="px-4 py-3 text-end text-foreground">{{ $row->replied_count }} / {{ $row->vendors_count }}</td>
           <td class="whitespace-nowrap px-4 py-3 text-end font-medium text-success-text">
-            @php $offer = $row->offerTotal(); @endphp
+            @php $offer = $row->finalTotal(); @endphp
             {{ $offer > 0 ? '₹' . number_format($offer, 2) : '-' }}
           </td>
 
@@ -174,7 +174,7 @@
                 <button type="button" role="menuitem"
                   data-delete-rate
                   data-url="{{ route('rate-cards.destroy', $row->id) }}"
-                  data-name="{{ $row->quotation?->docNo() }}"
+                  data-name="{{ $row->label() }}"
                   class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-destructive-text transition-colors hover:bg-accent">
                   <i data-lucide="trash-2" class="size-4"></i> Delete
                 </button>
@@ -188,7 +188,7 @@
           <td colspan="9" class="px-4 py-8 text-center text-muted-foreground">
             Nothing sent for rates yet.
             @if($canAdd)
-              <a href="{{ route('rate-cards.create') }}" class="font-medium text-primary-text hover:underline">Send a quotation's items to vendors</a>.
+              <a href="{{ route('rate-cards.create') }}" class="font-medium text-primary-text hover:underline">Send items to vendors</a>.
             @endif
           </td>
         </tr>
@@ -234,7 +234,7 @@
         <div>
           <h2 id="delete-rate-title" class="text-lg font-semibold">Delete Rate Request?</h2>
           <p class="mt-1 text-sm text-muted-foreground">
-            The rates vendors filled for quotation <span id="delete-rate-name" class="font-medium text-foreground"></span> will be deleted,
+            The rates vendors filled for <span id="delete-rate-name" class="font-medium text-foreground"></span> will be deleted,
             and their links will stop working. This cannot be undone.
           </p>
         </div>

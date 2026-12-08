@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Send for Rates')
+@section('title', 'Send RFQ')
 
 @php
   // Quantity without trailing zeros: 5.000 -> 5, 2.500 -> 2.5
@@ -15,15 +15,15 @@
 
 @section('content')
 
-  {{-- Rate Card > Send for Rates (RateCardController::create / store): a quotation's items for the ticked
+  {{-- RFQ > Send for Rates (RateCardController::create / store): a quotation's items for the ticked
        vendors and new ones (by name); each vendor gets its own link (copied on the next page, sent on
        WhatsApp etc.) and fills its rates there until the last date. --}}
   <div>
     <div class="flex items-center gap-2">
       @include('components.back', ['url' => route('rate-cards.index')])
-      <h1 class="text-xl font-bold tracking-tight text-foreground">Send for Rates</h1>
+      <h1 class="text-xl font-bold tracking-tight text-foreground">Send RFQ</h1>
     </div>
-    <p class="mt-0.5 text-sm text-muted-foreground">Pick a quotation, the items and the vendors. On the next page each vendor gets its own link: copy it and send it (WhatsApp etc.). A vendor can leave an item blank if it doesn't have it.</p>
+    <p class="mt-0.5 text-sm text-muted-foreground">Pick a quotation (or, without one, type the items you need, e.g. raw material), the items and the vendors. On the next page each vendor gets its own link: copy it and send it (WhatsApp etc.). A vendor can leave an item blank if it doesn't have it.</p>
   </div>
 
   @if(session('error'))
@@ -32,6 +32,19 @@
   </div>
   @endif
 
+  <!-- From a quotation, or without one (items typed in, e.g. raw material) -->
+  <div class="mt-4 inline-flex rounded-lg border border-input p-1 text-sm font-medium" role="tablist">
+    <a href="{{ route('rate-cards.create') }}" role="tab" aria-selected="{{ $manual ? 'false' : 'true' }}"
+      class="rounded-md px-4 py-1.5 transition-colors {{ $manual ? 'text-muted-foreground hover:bg-accent' : 'bg-primary text-primary-foreground' }}">
+      From Quotation
+    </a>
+    <a href="{{ route('rate-cards.create', ['manual' => 1]) }}" role="tab" aria-selected="{{ $manual ? 'true' : 'false' }}"
+      class="rounded-md px-4 py-1.5 transition-colors {{ $manual ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent' }}">
+      Without Quotation
+    </a>
+  </div>
+
+  @unless($manual)
   <!-- 1. Quotation: picking one reloads the page with its items -->
   <form action="{{ route('rate-cards.create') }}" method="GET" class="mt-4 form-card">
     <div class="form-card-head">1. Quotation</div>
@@ -46,11 +59,108 @@
       <p class="mt-2 text-sm text-muted-foreground">No quotations yet. <a href="{{ route('quotations.create') }}" class="font-medium text-primary-text hover:underline">Add a quotation</a> first.</p>
     @endif
   </form>
+  @endunless
 
-  @if($quotation)
+  @if($quotation || $manual)
   {{-- data-enter-next (layouts/app): Enter moves to the next field instead of sending --}}
   <form action="{{ route('rate-cards.store') }}" method="POST" data-enter-next>
     @csrf
+
+    @if($manual)
+    <!-- 1-2. Without a quotation: a title and the items typed in -->
+    <div class="mt-4 form-card">
+      <div class="form-card-head">1. Title</div>
+      <label for="title" class="block text-sm font-medium text-foreground">What is it for? <span class="text-destructive-text">*</span></label>
+      <input type="text" id="title" name="title" value="{{ old('title') }}" maxlength="255" required placeholder="e.g. Raw material - December" class="mt-1.5 {{ $input }}">
+      @error('title')
+        <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+      @enderror
+    </div>
+
+    <div class="mt-4 form-card">
+      <div class="form-card-head flex items-center gap-2">
+        2. Items to send
+        @include('components.add-new', ['route' => 'items.create', 'title' => 'Add new item'])
+      </div>
+      <div class="overflow-x-auto">
+        <table class="form-table w-full text-sm">
+          <thead>
+            <tr>
+              <th class="px-2 py-2 text-start font-semibold">S.No.</th>
+              <th class="px-2 py-2 text-start font-semibold">Item <span class="text-destructive-text">*</span></th>
+              <th class="px-2 py-2 text-end font-semibold">Qty <span class="text-destructive-text">*</span></th>
+              <th class="px-2 py-2 text-start font-semibold">Unit <span class="text-destructive-text">*</span></th>
+              <th class="w-10 px-2 py-2"></th>
+            </tr>
+          </thead>
+          <tbody data-typed-items>
+            @foreach(array_values(old('items', [['name' => '', 'qty' => '', 'unit' => '']])) as $i => $row)
+            <tr data-typed-item>
+              <td class="px-2 py-2 text-muted-foreground" data-sno>{{ $i + 1 }}</td>
+              <td class="px-2 py-2" style="min-width: 16rem">
+                <input type="text" name="items[{{ $i }}][name]" value="{{ $row['name'] ?? '' }}" list="item-options" maxlength="255" required placeholder="Pick from Item master or type" aria-label="Item" data-item-name class="{{ $input }}">
+                @error("items.$i.name")<p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>@enderror
+              </td>
+              <td class="px-2 py-2" style="width: 9rem">
+                <input type="number" name="items[{{ $i }}][qty]" value="{{ $row['qty'] ?? '' }}" min="0.001" step="0.001" required aria-label="Quantity" class="{{ $input }} text-end">
+                @error("items.$i.qty")<p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>@enderror
+              </td>
+              <td class="px-2 py-2" style="width: 9rem">
+                <input type="text" name="items[{{ $i }}][unit]" value="{{ $row['unit'] ?? '' }}" list="unit-options" maxlength="70" required placeholder="Kg, Nos..." aria-label="Unit" data-item-unit class="{{ $input }}">
+                @error("items.$i.unit")<p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>@enderror
+              </td>
+              <td class="px-2 py-2">
+                <button type="button" data-remove-item title="Remove" aria-label="Remove item" class="flex size-10 items-center justify-center rounded-lg border border-input text-destructive-text transition-colors hover:bg-accent">
+                  <i data-lucide="x" class="size-4"></i>
+                </button>
+              </td>
+            </tr>
+            @endforeach
+          </tbody>
+        </table>
+      </div>
+      <button type="button" data-add-item class="mt-2 flex h-9 items-center gap-1.5 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+        <i data-lucide="plus" class="size-4"></i> Add item
+      </button>
+      @error('items')
+        <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+      @enderror
+      <p class="mt-2 text-xs text-muted-foreground">Pick an item from the Item master (its unit fills in), or type one that is not in the system. Vendors see only the item, quantity and unit.</p>
+
+      <!-- Suggestions: items of the Item master (with their unit) and the units -->
+      <datalist id="item-options">
+        @foreach($items as $item)
+          <option value="{{ $item->name }}" data-unit="{{ $item->unit?->quantityUnit()?->symbol }}"></option>
+        @endforeach
+      </datalist>
+      <datalist id="unit-options">
+        @foreach($items->map(fn ($item) => $item->unit?->quantityUnit()?->symbol)->merge(array_keys(\App\Models\Unit::DEFAULTS))->filter()->unique()->sort() as $unit)
+          <option value="{{ $unit }}"></option>
+        @endforeach
+      </datalist>
+    </div>
+
+    <!-- A new item row, copied by "Add item" (__i__ = its number) -->
+    <template id="typed-item-template">
+      <tr data-typed-item>
+        <td class="px-2 py-2 text-muted-foreground" data-sno></td>
+        <td class="px-2 py-2" style="min-width: 16rem">
+          <input type="text" name="items[__i__][name]" list="item-options" maxlength="255" required placeholder="Pick from Item master or type" aria-label="Item" data-item-name class="{{ $input }}">
+        </td>
+        <td class="px-2 py-2" style="width: 9rem">
+          <input type="number" name="items[__i__][qty]" min="0.001" step="0.001" required aria-label="Quantity" class="{{ $input }} text-end">
+        </td>
+        <td class="px-2 py-2" style="width: 9rem">
+          <input type="text" name="items[__i__][unit]" list="unit-options" maxlength="70" required placeholder="Kg, Nos..." aria-label="Unit" data-item-unit class="{{ $input }}">
+        </td>
+        <td class="px-2 py-2">
+          <button type="button" data-remove-item title="Remove" aria-label="Remove item" class="flex size-10 items-center justify-center rounded-lg border border-input text-destructive-text transition-colors hover:bg-accent">
+            <i data-lucide="x" class="size-4"></i>
+          </button>
+        </td>
+      </tr>
+    </template>
+    @else
     <input type="hidden" name="quotation_id" value="{{ $quotation->id }}">
 
     <!-- 2. Items of the quotation -->
@@ -89,6 +199,7 @@
       @enderror
       <p class="mt-2 text-xs text-muted-foreground">Vendors see only the item, quantity and unit, not the client or the quotation's prices.</p>
     </div>
+    @endif
 
     <!-- 3. Vendors in the system (Sundry Creditors) -->
     <div class="mt-4 form-card">
@@ -238,6 +349,47 @@
           row.remove();
         } else {
           row.querySelectorAll("input").forEach(function(box) { box.value = ""; });
+        }
+      });
+    }
+
+    // Without a quotation: item rows add / remove (one always stays), and picking an Item master
+    // item fills its unit
+    var itemBody = document.querySelector("[data-typed-items]");
+    var itemTemplate = document.getElementById("typed-item-template");
+    if (itemBody && itemTemplate) {
+      var nextItem = itemBody.querySelectorAll("[data-typed-item]").length;
+      var renumber = function() {
+        itemBody.querySelectorAll("[data-sno]").forEach(function(cell, i) { cell.textContent = i + 1; });
+      };
+
+      document.querySelector("[data-add-item]").addEventListener("click", function() {
+        itemBody.insertAdjacentHTML("beforeend", itemTemplate.innerHTML.replace(/__i__/g, nextItem++));
+        if (window.lucide) window.lucide.createIcons();
+        renumber();
+        itemBody.lastElementChild.querySelector("[data-item-name]").focus();
+      });
+
+      itemBody.addEventListener("click", function(e) {
+        var remove = e.target.closest("[data-remove-item]");
+        if (!remove) return;
+        var row = remove.closest("[data-typed-item]");
+        if (itemBody.querySelectorAll("[data-typed-item]").length > 1) {
+          row.remove();
+          renumber();
+        } else {
+          row.querySelectorAll("input").forEach(function(box) { box.value = ""; });
+        }
+      });
+
+      itemBody.addEventListener("change", function(e) {
+        if (!e.target.matches("[data-item-name]")) return;
+        var name = e.target.value.trim().toLowerCase();
+        var match = Array.prototype.find.call(document.querySelectorAll("#item-options option"), function(option) {
+          return option.value.toLowerCase() === name;
+        });
+        if (match && match.dataset.unit) {
+          e.target.closest("[data-typed-item]").querySelector("[data-item-unit]").value = match.dataset.unit;
         }
       });
     }

@@ -23,4 +23,10 @@ class PurchaseOrder extends CommercialDocument
         'po_date'       => 'date',
         'delivery_date' => 'date',
     ];
+
+    // The supplier's quote on an RFQ this PO was made from (null = made by hand)
+    public function rateRequestVendor()
+    {
+        return $this->belongsTo(RateRequestVendor::class);
+    }
 }

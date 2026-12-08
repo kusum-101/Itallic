@@ -2207,3 +2207,33 @@ div:has(> .page-back) + p {
     print-color-adjust: exact;
   }
 }
+
+/* ===== RFQ comparison (rate-card/show): compact, so all L columns fit with little scrolling ===== */
+.chart-table.rfq-compare {
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.chart-table.rfq-compare th {
+  padding: 0.4rem 0.5rem;
+  font-size: 0.75rem;
+}
+
+.chart-table.rfq-compare td {
+  padding: 0.35rem 0.5rem;
+  vertical-align: top;
+}
+
+.rfq-compare .rfq-item {
+  min-width: 8rem;
+  max-width: 11rem;
+}
+
+.rfq-compare .rfq-vendor {
+  max-width: 8.5rem;
+}
+
+.rfq-compare .rfq-remark {
+  width: 9rem;
+  font-size: 0.75rem;
+}

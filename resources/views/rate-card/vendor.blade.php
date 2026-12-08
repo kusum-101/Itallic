@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-{{-- The vendor's page of a Rate Card request (VendorRateController), opened from its link, no login.
+{{-- The vendor's page of an RFQ request (VendorRateController), opened from its link, no login.
      Only the items, qty and unit are shown (not the client or our prices). A blank rate = don't have it. --}}
 @php
   $company = $rateRequest->company;
@@ -75,7 +75,7 @@
 
     <p style="margin:16px 0 0">
       @if($open)
-        Fill your rate <b>per unit, before GST</b>, for the items you can supply. <b>Leave an item blank</b> if you don't have it.
+        Fill your rate <b>per unit, before GST</b>, for the items you can supply. <b>Enter 0 or leave an item blank</b> if you don't have it.
         You can come back to this link and change your rates until the last date.
       @else
         The last date has passed. Your rates are shown below and can no longer be changed.
@@ -110,7 +110,7 @@
               <td class="num">{{ $qty($line->qty) }}</td>
               <td>{{ $line->unit_name }}</td>
               <td class="num">
-                <input type="number" class="rate" name="rates[{{ $line->id }}][rate]" value="{{ old("rates.{$line->id}.rate", $saved ? (float) $saved->rate : '') }}" min="0.01" step="0.01" placeholder="Don't have" aria-label="Rate of {{ $line->name }}" data-rate @disabled(!$open)>
+                <input type="number" class="rate" name="rates[{{ $line->id }}][rate]" value="{{ old("rates.{$line->id}.rate", $saved ? (float) $saved->rate : '') }}" min="0" step="0.01" placeholder="Don't have" aria-label="Rate of {{ $line->name }}" data-rate @disabled(!$open)>
                 @error("rates.{$line->id}.rate")
                   <p class="error">{{ $message }}</p>
                 @enderror
@@ -154,7 +154,8 @@
             total += amount;
             count++;
           } else {
-            cell.textContent = "-";
+            // 0 = doesn't have the item
+            cell.textContent = rate === 0 ? "Don't have" : "-";
           }
         });
         document.querySelector("[data-total]").textContent = money(total);

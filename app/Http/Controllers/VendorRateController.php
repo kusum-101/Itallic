@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The vendor's page of a Rate Card request (vendor-rates, vendor-rates.store), opened from its link (sent on WhatsApp etc.).
+ * The vendor's page of an RFQ request (vendor-rates, vendor-rates.store), opened from its link (sent on WhatsApp etc.).
  * No login: the long random token in the link is the key. The vendor sees only the lines (item, qty, unit),
  * not the client or the quotation's prices, and fills a rate per line until the deadline. A blank rate means
  * it does not have that item. Saving again replaces its rates.
@@ -34,11 +34,12 @@ class VendorRateController extends Controller
 
         $request->validate([
             'rates'          => 'nullable|array',
-            'rates.*.rate'   => 'nullable|numeric|min:0.01|max:9999999999999.99',
+            // 0 = the vendor doesn't have the item (kept with its remark, but never counted as a rate)
+            'rates.*.rate'   => 'nullable|numeric|min:0|max:9999999999999.99',
             'rates.*.remark' => 'nullable|string|max:255',
         ], [
             'rates.*.rate.numeric' => 'Rate must be a number.',
-            'rates.*.rate.min'     => 'Rate must be more than 0. Leave it blank if you don\'t have the item.',
+            'rates.*.rate.min'     => 'Rate cannot be less than 0. Enter 0 or leave it blank if you don\'t have the item.',
         ]);
 
         $rows = [];
@@ -49,7 +50,7 @@ class VendorRateController extends Controller
 
             if ($rate === '') {
                 if ($remark !== '') {
-                    throw ValidationException::withMessages(["rates.{$line->id}.rate" => 'Enter the rate, or clear the remark.']);
+                    throw ValidationException::withMessages(["rates.{$line->id}.rate" => 'Enter the rate (0 if you don\'t have it), or clear the remark.']);
                 }
                 continue;
             }
@@ -67,8 +68,10 @@ class VendorRateController extends Controller
             $vendor->update(['submitted_at' => now()]);
         });
 
-        return redirect()->route('vendor-rates', $token)->with('success', $rows
-            ? 'Thank you. Your rates for ' . count($rows) . ' item(s) are saved. You can change them until ' . $rateRequest->deadline_at->format('d-m-Y h:i A') . '.'
+        $quoted = collect($rows)->where('rate', '>', 0)->count();
+
+        return redirect()->route('vendor-rates', $token)->with('success', $quoted
+            ? 'Thank you. Your rates for ' . $quoted . ' item(s) are saved. You can change them until ' . $rateRequest->deadline_at->format('d-m-Y h:i A') . '.'
             : 'Saved: you have not quoted any item.');
     }
 

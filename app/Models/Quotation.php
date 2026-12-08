@@ -30,7 +30,7 @@ class Quotation extends CommercialDocument
         return $this->hasOne(SalesOrder::class);
     }
 
-    // Its lines sent to vendors for rates (Rate Card)
+    // Its lines sent to vendors for rates (RFQ)
     public function rateRequests()
     {
         return $this->hasMany(RateRequest::class);

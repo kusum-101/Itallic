@@ -5,7 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Rate Card: a quotation's lines sent to vendors for their rates (RateCardController).
+ * RFQ: a quotation's lines (or items typed in, without a quotation: quotation_id null, title)
+ * sent to vendors for their rates (RateCardController).
  * Each vendor fills its rate per line through its own link until deadline_at. Per line the rates from
  * lowest to highest are L1, L2, L3 ..., and the Offer Price is the lowest (L1), whichever vendor gave it.
  */
@@ -42,6 +43,12 @@ class RateRequest extends Model
         return $this->hasMany(RateRequestVendor::class)->orderBy('id');
     }
 
+    // Its name: the quotation's number, or for one without a quotation its title
+    public function label()
+    {
+        return $this->quotation?->docNo() ?? ($this->title ?: 'RFQ #' . $this->id);
+    }
+
     // Vendors can still fill / change their rates
     public function isOpen()
     {
@@ -56,6 +63,7 @@ class RateRequest extends Model
 
     /**
      * Per line, its rates from lowest to highest (L1 first). An equal rate: the vendor who saved first comes first.
+     * A rate of 0 means the vendor doesn't have the item, so it is left out (never the lowest).
      * Needs lines.rates.vendor loaded. Returns [line id => collection of RateRequestRate].
      */
     public function levels()
@@ -64,6 +72,7 @@ class RateRequest extends Model
 
         foreach ($this->lines as $line) {
             $levels[$line->id] = $line->rates
+                ->filter(fn ($rate) => (float) $rate->rate > 0)
                 ->sortBy(fn ($rate) => [(float) $rate->rate, $rate->vendor->submitted_at?->timestamp ?? PHP_INT_MAX, $rate->id])
                 ->values();
         }
@@ -71,17 +80,35 @@ class RateRequest extends Model
         return $levels;
     }
 
-    // Offer total: each line at its lowest rate x qty (lines no vendor quoted are left out)
-    public function offerTotal(?array $levels = null)
+    /**
+     * Per line its Final Rate: the rate of the vendor fixed for it (final_vendor_id, picked from L1 / L2 ...),
+     * else the lowest (L1). Returns [line id => ['rate' => RateRequestRate|null, 'fixed' => bool]];
+     * 'fixed' is false when nothing was picked, or the picked vendor has no rate for it any more.
+     */
+    public function finals(?array $levels = null)
     {
         $levels = $levels ?? $this->levels();
-        $total = 0;
+        $finals = [];
 
         foreach ($this->lines as $line) {
-            $best = $levels[$line->id]->first();
+            $picked = $line->final_vendor_id
+                ? $levels[$line->id]->firstWhere('rate_request_vendor_id', $line->final_vendor_id)
+                : null;
 
-            if ($best) {
-                $total += round($best->rate * $line->qty, 2);
+            $finals[$line->id] = ['rate' => $picked ?? $levels[$line->id]->first(), 'fixed' => (bool) $picked];
+        }
+
+        return $finals;
+    }
+
+    // Final total: each line at its Final Rate x qty (lines no vendor quoted are left out)
+    public function finalTotal(?array $levels = null)
+    {
+        $total = 0;
+
+        foreach ($this->finals($levels) as $lineId => $final) {
+            if ($final['rate']) {
+                $total += round($final['rate']->rate * $this->lines->firstWhere('id', $lineId)->qty, 2);
             }
         }
 

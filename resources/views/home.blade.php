@@ -108,7 +108,7 @@
                     ['book-open', 'Groups & Ledgers', 'Default groups like Tally are created for you. Add parties with GST No., PAN and billing / shipping addresses.'],
                     ['receipt', 'Vouchers', 'Sales, Purchase, Payment, Receipt, Contra, Journal, Credit Note and Cheque registers.'],
                     ['boxes', 'Inventory', 'Items, Units, Stock Groups, Godowns and Material Inward / Outward / Transfer.'],
-                    ['file-text', 'Quotation & Orders', 'Make Quotations, Purchase Orders and Rate Cards for your clients and vendors.'],
+                    ['file-text', 'Quotation & Orders', 'Make Quotations, Purchase Orders and RFQs for your clients and vendors.'],
                     ['chart-column', 'Reports', 'Day Book, Balance Sheet, Profit & Loss, Ledger & Stock Summary, GST Sale and Payment Due.'],
                     ['building-2', 'Multiple Companies', 'Run more than one company from one login and switch between them anytime.'],
                 ] as [$icon, $title, $text])

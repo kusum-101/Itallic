@@ -63,6 +63,13 @@
   </div>
   @endif
 
+  {{-- e.g. a Purchase Order opened from an RFQ, with lines it could not fill --}}
+  @if(session('warning'))
+  <div class="mt-3 rounded-lg border border-border px-4 py-2" style="background: color-mix(in oklch, #f59e0b 12%, transparent)">
+    <p class="text-sm text-foreground">{{ session('warning') }}</p>
+  </div>
+  @endif
+
   @if($errors->any())
   <div class="mt-3 rounded-lg border border-border px-4 py-2" style="background: color-mix(in oklch, var(--destructive) 10%, transparent)">
     <p class="text-sm text-destructive-text">{{ $errors->first() }}</p>
@@ -194,6 +201,28 @@
         </select>
       </div>
     </div>
+
+    {{-- New Purchase Order: the picked supplier's quotes on RFQs (its Final Rates) without a PO yet.
+         Picking one opens this page again filled from it (lines at the Final Rates, Supplier Ref No) --}}
+    @isset($rateQuotes)
+    @php $pickedQuote = old('rate_request_vendor_id'); @endphp
+    <div class="col-full">
+      <input type="hidden" name="rate_request_vendor_id" value="{{ $pickedQuote }}">
+      <label for="rate_quote" class="{{ $label }}">Supplier Quotation (RFQ)</label>
+      <select id="rate_quote" data-url="{{ route($doc['route'] . '.create') }}" class="{{ $input }}">
+        <option value="">Without a quotation</option>
+        @foreach($rateQuotes as $quote)
+          <option value="{{ $quote['vendor']->id }}" data-ledger="{{ $quote['vendor']->ledger_id }}" @selected($pickedQuote == $quote['vendor']->id)>
+            {{ $quote['vendor']->rateRequest->label() }} · {{ $quote['vendor']->rateRequest->created_at->format('d-m-Y') }} · {{ count($quote['input']['lines']) }} item(s) · ₹{{ number_format($quote['amount'], 2) }}
+          </option>
+        @endforeach
+      </select>
+      @error('rate_request_vendor_id')
+        <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+      @enderror
+      <p class="mt-1 text-xs text-muted-foreground" data-rate-quote-hint>Pick the supplier first: its RFQs without a Purchase Order are listed. Picking one fills the items at their Final Rates.</p>
+    </div>
+    @endisset
 
     <!-- Payment Terms | Discount Type | PO No | Proforma Invoice (%) -->
     <div>
@@ -1062,6 +1091,52 @@
       // A double click must not save the quotation twice
       byId("quotation-submit").disabled = true;
     });
+
+    // ===== New Purchase Order: only the picked supplier's RFQs; picking one opens the page
+    // again filled from it =====
+    var rateQuote = byId("rate_quote");
+    if (rateQuote) {
+      var pickedQuote = rateQuote.value;
+      var quoteHint = document.querySelector("[data-rate-quote-hint]");
+      var quoteHintText = quoteHint.textContent;
+
+      var showQuotes = function() {
+        var count = 0;
+        Array.prototype.forEach.call(rateQuote.options, function(option) {
+          if (!option.value) return;
+          var mine = client.value !== "" && option.dataset.ledger === client.value;
+          option.hidden = !mine;
+          option.disabled = !mine;
+          if (mine) count++;
+        });
+        if (rateQuote.selectedOptions[0] && rateQuote.selectedOptions[0].disabled) {
+          rateQuote.value = "";
+          document.querySelector('[name="rate_request_vendor_id"]').value = "";
+        }
+        quoteHint.textContent = !client.value ? quoteHintText
+          : count ? count + " RFQ(s) of this supplier without a Purchase Order. Picking one fills the items at their Final Rates."
+          : "This supplier has no RFQ without a Purchase Order.";
+      };
+
+      client.addEventListener("change", showQuotes);
+      showQuotes();
+
+      rateQuote.addEventListener("change", function() {
+        // Without a quotation: the lines stay, the PO is just not tied to the quote
+        if (!rateQuote.value) {
+          pickedQuote = "";
+          document.querySelector('[name="rate_request_vendor_id"]').value = "";
+          return;
+        }
+        // What is filled in now is replaced, so ask first when there are lines
+        if (lines.length && !confirm("The lines and details filled in now will be replaced. Continue?")) {
+          rateQuote.value = pickedQuote;
+          return;
+        }
+        var url = rateQuote.dataset.url;
+        window.location.href = url + "?rate_quote=" + encodeURIComponent(rateQuote.value);
+      });
+    }
 
     // ===== New Sales Order: Quotation No picked -> open the page again filled from it =====
     var fromQuotation = byId("from_quotation");

@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Rate Card - ' . ($rateRequest->quotation?->docNo() ?? ''))
+@section('title', 'RFQ - ' . $rateRequest->label())
 
 @php
   $qty = fn ($value) => rtrim(rtrim(number_format($value, 3, '.', ''), '0'), '.');
@@ -9,18 +9,21 @@
   $open = $rateRequest->isOpen();
   $input = 'h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring focus:ring-1 focus:ring-ring/20';
 
-  // Offer: each line at its lowest rate (L1), whichever vendor gave it
-  $offerTotal = $rateRequest->offerTotal($levels);
+  // Final Rate per line: the vendor fixed for it (picked from L1 / L2 ...), else the lowest (L1)
+  $finals = $rateRequest->finals($levels);
+  $finalTotal = $rateRequest->finalTotal($levels);
   $unquoted = $rateRequest->lines->filter(fn ($line) => $levels[$line->id]->isEmpty())->count();
+  $notFixed = collect($finals)->filter(fn ($final) => $final['rate'] && !$final['fixed'])->count();
+  $canPo = \App\Support\Access::allowsRoute('purchase-orders.create');
 
-  // The offer split by vendor: which items to buy from whom
+  // The Final Rates split by vendor: which items to buy from whom (one PO each)
   $split = [];
   foreach ($rateRequest->lines as $line) {
-      $best = $levels[$line->id]->first();
-      if ($best) {
-          $split[$best->rate_request_vendor_id]['vendor'] = $best->vendor;
-          $split[$best->rate_request_vendor_id]['items'][] = $line->name;
-          $split[$best->rate_request_vendor_id]['amount'] = ($split[$best->rate_request_vendor_id]['amount'] ?? 0) + round($best->rate * $line->qty, 2);
+      $final = $finals[$line->id]['rate'];
+      if ($final) {
+          $split[$final->rate_request_vendor_id]['vendor'] = $final->vendor;
+          $split[$final->rate_request_vendor_id]['items'][] = $line->name;
+          $split[$final->rate_request_vendor_id]['amount'] = ($split[$final->rate_request_vendor_id]['amount'] ?? 0) + round($final->rate * $line->qty, 2);
       }
   }
   uasort($split, fn ($a, $b) => $b['amount'] <=> $a['amount']);
@@ -30,17 +33,18 @@
 
 @section('content')
 
-  {{-- Rate Card comparison (RateCardController::show): per item the vendors' rates from lowest (L1) up, and the
-       Offer Price = the lowest. Below: the offer split by vendor, each vendor's status and link, and the deadline. --}}
+  {{-- RFQ comparison (RateCardController::show): per item the vendors' rates from lowest (L1) up; one of
+       them is picked as the Final Rate (L1 until picked). Below: the Final Rates split by vendor with a
+       Purchase Order button each, each vendor's status and link, and the deadline. --}}
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div>
       <div class="flex items-center gap-2">
         @include('components.back', ['url' => route('rate-cards.index')])
-        <h1 class="text-xl font-bold tracking-tight text-foreground">Rate Card: {{ $rateRequest->quotation?->docNo() }}</h1>
+        <h1 class="text-xl font-bold tracking-tight text-foreground">RFQ: {{ $rateRequest->label() }}</h1>
         <span class="status-badge {{ $open ? 'verified' : 'not-verified' }}">{{ $open ? 'Open · ' . $rateRequest->timeLeft() : 'Closed' }}</span>
       </div>
       <p class="mt-0.5 text-sm text-muted-foreground">
-        Client: {{ $rateRequest->quotation?->client?->name ?? '-' }}
+        {{ $rateRequest->quotation ? 'Client: ' . ($rateRequest->quotation->client?->name ?? '-') : 'Without quotation' }}
         &nbsp;|&nbsp; Sent {{ $rateRequest->created_at->format('d-m-Y h:i A') }}{{ $rateRequest->creator ? ' by ' . $rateRequest->creator->name : '' }}
         &nbsp;|&nbsp; Last date {{ $rateRequest->deadline_at->format('d-m-Y h:i A') }}
       </p>
@@ -68,57 +72,105 @@
   <p class="mt-4 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-foreground" style="white-space: pre-line"><span class="font-medium">Note to vendors:</span> {{ $rateRequest->note }}</p>
   @endif
 
-  <!-- Comparison: L1 (lowest) ... per item, and the Offer Price -->
-  <h2 class="mt-6 text-base font-semibold text-foreground">Rates per item</h2>
+  <!-- Comparison: L1 (lowest) ... per item; one is picked as the Final Rate -->
+  <div class="mt-6 flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h2 class="text-base font-semibold text-foreground">Rates per item</h2>
+      @if($canEdit)
+        <p class="text-sm text-muted-foreground">Pick the rate to go with in each row (L1, L2, L3 ...) and press Save Final Rates. Until you pick one, the lowest (L1) is used.</p>
+      @endif
+    </div>
+    @if($canEdit && $levelCount && $split)
+      <button type="submit" form="final-form" class="flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+        <i data-lucide="check" class="size-4"></i> Save Final Rates
+      </button>
+    @endif
+  </div>
+  @error('final')
+    <p class="mt-1 text-sm text-destructive-text">{{ $message }}</p>
+  @enderror
+
+  @if($canEdit)
+  <form id="final-form" action="{{ route('rate-cards.update', $rateRequest->id) }}" method="POST">
+    @csrf
+    @method('PUT')
+    <input type="hidden" name="action" value="fix">
+  </form>
+  @endif
+
+  {{-- Compact (rfq-compare, public/css/custom.css): small text, tight cells, Qty under the item and
+       Final Rate + Amount in one column, so the whole row fits without much scrolling --}}
   <div class="list-table mt-2 overflow-x-auto">
-    <table class="chart-table w-full text-sm">
-      <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+    <table class="chart-table rfq-compare w-full">
+      <thead>
         <tr>
-          <th class="px-4 py-3 text-start font-semibold">S.No.</th>
-          <th class="px-4 py-3 text-start font-semibold">Item</th>
-          <th class="px-4 py-3 text-end font-semibold">Qty</th>
+          <th>#</th>
+          <th>Item / Qty</th>
           @for($level = 1; $level <= $levelCount; $level++)
-            <th class="whitespace-nowrap px-4 py-3 text-start font-semibold">L{{ $level }}{{ $level == 1 ? ' (Lowest)' : '' }}</th>
+            <th>L{{ $level }}{{ $level == 1 ? ' (Lowest)' : '' }}</th>
           @endfor
-          <th class="whitespace-nowrap px-4 py-3 text-end font-semibold" style="background: color-mix(in oklch, var(--success) 10%, transparent)">Offer Price</th>
-          <th class="whitespace-nowrap px-4 py-3 text-end font-semibold" style="background: color-mix(in oklch, var(--success) 10%, transparent)">Offer Amount</th>
+          <th class="text-end" style="background: color-mix(in oklch, var(--success) 10%, transparent)">Final Rate / Amount</th>
+          <th>Remark</th>
         </tr>
       </thead>
 
-      <tbody class="divide-y divide-border">
+      <tbody>
         @foreach($rateRequest->lines as $line)
-        @php $rates = $levels[$line->id]; $best = $rates->first(); @endphp
+        @php
+          $rates = $levels[$line->id];
+          $final = $finals[$line->id]['rate'];
+          $fixed = $finals[$line->id]['fixed'];
+        @endphp
         <tr>
-          <td class="px-4 py-3 align-top text-muted-foreground">{{ $loop->iteration }}</td>
-          <td class="px-4 py-3 align-top font-medium text-foreground">{{ $line->name }}</td>
-          <td class="whitespace-nowrap px-4 py-3 text-end align-top text-foreground">{{ $qty($line->qty) }} {{ $line->unit_name }}</td>
+          <td class="text-muted-foreground">{{ $loop->iteration }}</td>
+          <td class="rfq-item">
+            <span class="block font-medium text-foreground" title="{{ $line->name }}">{{ $line->name }}</span>
+            <span class="block text-muted-foreground">{{ $qty($line->qty) }} {{ $line->unit_name }}</span>
+          </td>
 
-          {{-- Rate, vendor and remark; L1 in green --}}
+          {{-- Rate and vendor (its remark on hover); L1 in green; the radio picks it as the Final Rate --}}
           @for($level = 0; $level < $levelCount; $level++)
-            @php $rate = $rates[$level] ?? null; @endphp
-            <td class="px-4 py-3 align-top">
+            @php $rate = $rates[$level] ?? null; $isFinal = $rate && $final && $rate->id == $final->id; @endphp
+            <td data-final-cell @if($isFinal) style="background: color-mix(in oklch, var(--primary) 8%, transparent)" @endif>
               @if($rate)
-                <p class="font-medium {{ $level == 0 ? 'text-success-text' : 'text-foreground' }}">{{ $money($rate->rate) }}</p>
-                <p class="max-w-xs truncate text-xs text-foreground" title="{{ $rate->vendor->name }}">{{ $rate->vendor->name }}</p>
-                @if($rate->remark)
-                  <p class="max-w-xs truncate text-xs text-muted-foreground" title="{{ $rate->remark }}">{{ $rate->remark }}</p>
-                @endif
+                <label class="flex items-start gap-1.5 {{ $canEdit ? 'cursor-pointer' : '' }}" title="{{ $rate->vendor->name }}{{ $rate->remark ? ' · ' . $rate->remark : '' }}">
+                  @if($canEdit)
+                    <input type="radio" form="final-form" name="final[{{ $line->id }}]" value="{{ $rate->rate_request_vendor_id }}" @checked($isFinal) data-final-pick aria-label="Pick L{{ $level + 1 }} for {{ $line->name }}" class="mt-0.5 size-3.5 shrink-0">
+                  @endif
+                  <span class="min-w-0">
+                    <span class="block font-semibold {{ $level == 0 ? 'text-success-text' : 'text-foreground' }}">{{ $money($rate->rate) }}</span>
+                    <span class="rfq-vendor block truncate text-muted-foreground">{{ $rate->vendor->name }}</span>
+                  </span>
+                </label>
               @else
                 <span class="text-muted-foreground">-</span>
               @endif
             </td>
           @endfor
 
-          <td class="whitespace-nowrap px-4 py-3 text-end align-top" style="background: color-mix(in oklch, var(--success) 6%, transparent)">
-            @if($best)
-              <p class="font-semibold text-success-text">{{ $money($best->rate) }}</p>
-              <p class="text-xs text-foreground">{{ $best->vendor->name }}</p>
+          <td class="text-end" style="background: color-mix(in oklch, var(--success) 6%, transparent)">
+            @if($final)
+              <span class="block font-semibold text-success-text">
+                {{ $money($final->rate) }}
+                <span class="font-normal {{ $fixed ? 'text-success-text' : 'text-muted-foreground' }}">· {{ $fixed ? 'L' . ($rates->search(fn ($rate) => $rate->id == $final->id) + 1) : 'L1 auto' }}</span>
+              </span>
+              <span class="rfq-vendor ms-auto block truncate text-muted-foreground" title="{{ $final->vendor->name }}">{{ $final->vendor->name }}</span>
+              <span class="block font-semibold text-foreground">{{ $money(round($final->rate * $line->qty, 2)) }}</span>
             @else
-              <span class="text-xs text-muted-foreground">No rate yet</span>
+              <span class="text-muted-foreground">No rate yet</span>
             @endif
           </td>
-          <td class="whitespace-nowrap px-4 py-3 text-end align-top font-medium text-foreground" style="background: color-mix(in oklch, var(--success) 6%, transparent)">
-            {{ $best ? $money(round($best->rate * $line->qty, 2)) : '-' }}
+
+          {{-- Our own remark on the Final Rate (saved with Save Final Rates, not shown to vendors) --}}
+          <td>
+            @if($canEdit)
+              <input type="text" form="final-form" name="remark[{{ $line->id }}]" value="{{ old("remark.{$line->id}", $line->final_remark) }}" maxlength="255" placeholder="Remark" aria-label="Remark for {{ $line->name }}" title="{{ $line->final_remark }}" class="rfq-remark h-8 rounded-md border border-input bg-background px-2 outline-none focus:border-ring focus:ring-1 focus:ring-ring/20">
+              @error("remark.{$line->id}")
+                <span class="mt-1 block text-destructive-text">{{ $message }}</span>
+              @enderror
+            @else
+              <span class="text-muted-foreground">{{ $line->final_remark ?: '-' }}</span>
+            @endif
           </td>
         </tr>
         @endforeach
@@ -126,43 +178,79 @@
 
       <tfoot class="border-t-2 border-border">
         <tr>
-          <td colspan="{{ 3 + $levelCount }}" class="px-4 py-3 text-end font-semibold text-foreground">
-            Offer Total (each item at its lowest rate)
+          <td colspan="{{ 2 + $levelCount }}" class="text-end font-semibold text-foreground">
+            Final Total
+            @if($notFixed)
+              <span class="font-normal text-muted-foreground"> · {{ $notFixed }} item(s) not fixed yet (L1 counted)</span>
+            @endif
             @if($unquoted)
-              <span class="block text-xs font-normal text-muted-foreground">{{ $unquoted }} of {{ $lineCount }} item(s) have no rate yet and are not counted.</span>
+              <span class="font-normal text-muted-foreground"> · {{ $unquoted }} of {{ $lineCount }} item(s) have no rate yet</span>
             @endif
           </td>
-          <td colspan="2" class="whitespace-nowrap px-4 py-3 text-end text-base font-bold text-success-text" style="background: color-mix(in oklch, var(--success) 10%, transparent)">{{ $money($offerTotal) }}</td>
+          <td class="whitespace-nowrap text-end text-sm font-bold text-success-text" style="background: color-mix(in oklch, var(--success) 10%, transparent)">{{ $money($finalTotal) }}</td>
+          <td></td>
         </tr>
       </tfoot>
     </table>
   </div>
 
-  <!-- The offer split by vendor -->
+  <!-- The Final Rates split by vendor, a Purchase Order for each -->
   @if($split)
-  <h2 class="mt-6 text-base font-semibold text-foreground">Offer by vendor</h2>
-  <p class="text-sm text-muted-foreground">Which items to take from whom to get the Offer Total.</p>
+  <h2 class="mt-6 text-base font-semibold text-foreground">Final by vendor</h2>
+  <p class="text-sm text-muted-foreground">Which items to buy from whom at the Final Rates. Make PO opens a new Purchase Order for that vendor with its items and rates filled in.</p>
   <div class="list-table mt-2 overflow-x-auto">
     <table class="chart-table w-full text-sm">
       <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
         <tr>
           <th class="px-4 py-3 text-start font-semibold">Vendor</th>
-          <th class="px-4 py-3 text-start font-semibold">Items (L1)</th>
+          <th class="px-4 py-3 text-start font-semibold">Items</th>
           <th class="px-4 py-3 text-end font-semibold">Amount</th>
+          @if($canPo && $canEdit)
+            <th class="px-4 py-3 text-end font-semibold">Purchase Order</th>
+          @endif
         </tr>
       </thead>
       <tbody class="divide-y divide-border">
-        @foreach($split as $part)
+        @foreach($split as $vendorId => $part)
         <tr>
-          <td class="whitespace-nowrap px-4 py-3 align-top font-medium text-foreground">{{ $part['vendor']->name }}</td>
+          <td class="whitespace-nowrap px-4 py-3 align-top font-medium text-foreground">
+            {{ $part['vendor']->name }}
+            @if(!$part['vendor']->ledger_id)
+              <span class="block text-xs font-normal text-muted-foreground">Not in the system</span>
+            @endif
+          </td>
           <td class="px-4 py-3 align-top text-foreground">{{ implode(', ', $part['items']) }} <span class="text-xs text-muted-foreground">({{ count($part['items']) }})</span></td>
           <td class="whitespace-nowrap px-4 py-3 text-end align-top font-medium text-foreground">{{ $money($part['amount']) }}</td>
+          @if($canPo && $canEdit)
+          <td class="px-4 py-3 text-end align-top">
+            @php $madePo = $rateRequest->vendors->firstWhere('id', $vendorId)?->purchaseOrder; @endphp
+            @if($madePo)
+              <a href="{{ route('purchase-orders.show', $madePo->id) }}" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+                <i data-lucide="check" class="size-4 text-success-text"></i> {{ $madePo->docNo() }}
+              </a>
+            @else
+            <form action="{{ route('rate-cards.update', $rateRequest->id) }}" method="POST" class="inline">
+              @csrf
+              @method('PUT')
+              <input type="hidden" name="action" value="purchase_order">
+              <input type="hidden" name="vendor" value="{{ $vendorId }}">
+              <button type="submit" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+                <i data-lucide="shopping-cart" class="size-4"></i> Make PO
+              </button>
+            </form>
+            @endif
+          </td>
+          @endif
         </tr>
         @endforeach
       </tbody>
     </table>
   </div>
+  @if($notFixed)
+    <p class="mt-1 text-xs text-muted-foreground">Fix the Final Rates (Save Final Rates) before making the POs, so the split doesn't change if a vendor lowers a rate later.</p>
   @endif
+  @endif
+
 
   <!-- Vendors: filled or not, and their links -->
   <div class="mt-6 flex flex-wrap items-center justify-between gap-3">
@@ -187,9 +275,10 @@
       <tbody class="divide-y divide-border">
         @foreach($rateRequest->vendors as $vendor)
         @php
-          // The vendor's total for the items it quoted
+          // The vendor's total for the items it quoted (a rate of 0 = doesn't have the item)
+          $quotedRates = $vendor->rates->filter(fn ($rate) => (float) $rate->rate > 0);
           $vendorTotal = 0;
-          foreach ($vendor->rates as $rate) {
+          foreach ($quotedRates as $rate) {
               $line = $rateRequest->lines->firstWhere('id', $rate->rate_request_line_id);
               $vendorTotal += $line ? round($rate->rate * $line->qty, 2) : 0;
           }
@@ -209,8 +298,8 @@
               <span class="status-badge not-verified">Waiting</span>
             @endif
           </td>
-          <td class="px-4 py-3 text-end align-top text-foreground">{{ $vendor->rates->count() }} / {{ $lineCount }}</td>
-          <td class="whitespace-nowrap px-4 py-3 text-end align-top text-foreground">{{ $vendor->rates->isNotEmpty() ? $money($vendorTotal) : '-' }}</td>
+          <td class="px-4 py-3 text-end align-top text-foreground">{{ $quotedRates->count() }} / {{ $lineCount }}</td>
+          <td class="whitespace-nowrap px-4 py-3 text-end align-top text-foreground">{{ $quotedRates->isNotEmpty() ? $money($vendorTotal) : '-' }}</td>
           <td class="px-4 py-3 align-top">
             <div class="flex flex-wrap gap-2">
               {{-- The vendor's own link: copy it, or open WhatsApp with a message (pick the contact there) --}}
@@ -349,6 +438,14 @@
 
 @push('scripts')
 <script>
+  // Final Rate pick: shade the picked cell of the row (saved with Save Final Rates)
+  document.addEventListener("change", function(e) {
+    if (!e.target.matches("[data-final-pick]")) return;
+    e.target.closest("tr").querySelectorAll("[data-final-cell]").forEach(function(cell) {
+      cell.style.background = cell.contains(e.target) ? "color-mix(in oklch, var(--primary) 8%, transparent)" : "";
+    });
+  });
+
   // Copy a vendor's link
   document.addEventListener("click", function(e) {
     var btn = e.target.closest("[data-copy-link]");

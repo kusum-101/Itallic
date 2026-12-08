@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Voucher\SalesOrderController;
 use App\Models\Group;
+use App\Models\Item;
 use App\Models\Ledger;
 use App\Models\Quotation;
 use App\Models\RateRequest;
@@ -14,8 +15,9 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Rate Card (rate-cards.index, .create, .store, .show, .update, .destroy):
- * a quotation's lines are sent to vendors for their rates.
+ * RFQ (rate-cards.index, .create, .store, .show, .update, .destroy):
+ * a quotation's lines are sent to vendors for their rates, or (without a quotation, e.g. raw material for
+ * the company itself) items typed in under a title.
  *   - vendors of the company (Sundry Creditors ledgers) are ticked, and vendors not in the system yet
  *     are added by name
  *   - the sender decides how long the vendors have: days / hours / minutes from now (deadline_at)
@@ -56,10 +58,12 @@ class RateCardController extends Controller
             ->with('quotation.client', 'lines.rates.vendor')
             ->withCount(['vendors', 'vendors as replied_count' => fn ($query) => $query->whereNotNull('submitted_at')])
             ->when($request->search, function ($query, $search) {
-                // Quotation No. or the quotation's client
-                $query->whereHas('quotation', fn ($query) => $query->where(fn ($query) => $query
-                    ->where('quotation_no', 'like', "%{$search}%")
-                    ->orWhereHas('client', fn ($query) => $query->where('name', 'like', "%{$search}%"))));
+                // Quotation No., the quotation's client, or the title of one without a quotation
+                $query->where(fn ($query) => $query
+                    ->where('title', 'like', "%{$search}%")
+                    ->orWhereHas('quotation', fn ($query) => $query->where(fn ($query) => $query
+                        ->where('quotation_no', 'like', "%{$search}%")
+                        ->orWhereHas('client', fn ($query) => $query->where('name', 'like', "%{$search}%")))));
             })
             ->when($request->status == 'open', fn ($query) => $query->where('deadline_at', '>', now()))
             ->when($request->status == 'closed', fn ($query) => $query->where('deadline_at', '<=', now()))
@@ -87,23 +91,39 @@ class RateCardController extends Controller
             ? Quotation::where('company_id', $companyId)->with('lines', 'client')->find($request->quotation)
             : null;
 
+        // ?manual=1: without a quotation, the items are typed in (picked from the Item master or new)
+        $manual = !$quotation && $request->boolean('manual');
+
+        $items = $manual
+            ? Item::where('company_id', $companyId)->with('unit.secondUnit')->orderBy('name')->get(['id', 'name', 'unit_id'])
+            : collect();
+
         $vendors = $this->vendors($companyId);
 
-        return view('rate-card.create', compact('user', 'quotations', 'quotation', 'vendors'));
+        return view('rate-card.create', compact('user', 'quotations', 'quotation', 'manual', 'items', 'vendors'));
     }
 
     /**
-     * Save: quotation_id, lines[] (quotation line ids), vendors[] (ledger ids ticked),
-     * new_vendors[] (names), days, hours, minutes, note. The vendors' links are on the next page.
+     * Save: quotation_id + lines[] (quotation line ids), or without a quotation title + items[][name|qty|unit];
+     * vendors[] (ledger ids ticked), new_vendors[] (names), days, hours, minutes, note.
+     * The vendors' links are on the next page.
      */
     public function store(Request $request)
     {
         $companyId = session('company_id');
+        $manual = !$request->filled('quotation_id');
 
-        $request->validate([
+        $request->validate(($manual ? [
+            'title'         => 'required|string|max:255',
+            'items'         => 'required|array|min:1|max:200',
+            'items.*.name'  => 'required|string|max:255',
+            'items.*.qty'   => 'required|numeric|min:0.001|max:999999999999',
+            'items.*.unit'  => 'required|string|max:70',
+        ] : [
             'quotation_id'  => 'required|integer',
             'lines'         => 'required|array|min:1',
             'lines.*'       => 'integer',
+        ]) + [
             'vendors'       => 'nullable|array',
             'vendors.*'     => 'integer',
             'new_vendors'   => 'nullable|array|max:50',
@@ -113,11 +133,22 @@ class RateCardController extends Controller
             'minutes'       => 'nullable|integer|min:0|max:59',
             'note'          => 'nullable|string|max:1000',
         ], [
-            'lines.required' => 'Tick at least one item to send.',
+            'lines.required'        => 'Tick at least one item to send.',
+            'title.required'        => 'Give it a title, e.g. Raw material - December.',
+            'items.required'        => 'Add at least one item.',
+            'items.*.name.required' => 'Enter the item.',
+            'items.*.qty.required'  => 'Enter the quantity.',
+            'items.*.qty.min'       => 'Quantity must be more than 0.',
+            'items.*.unit.required' => 'Enter the unit.',
         ]);
 
-        $quotation = Quotation::where('company_id', $companyId)->with('lines')->findOrFail($request->quotation_id);
-        $lines = $quotation->lines->whereIn('id', array_map('intval', $request->lines))->values();
+        if ($manual) {
+            $quotation = null;
+            $lines = $this->typedLines($request->items, $companyId);
+        } else {
+            $quotation = Quotation::where('company_id', $companyId)->with('lines')->findOrFail($request->quotation_id);
+            $lines = $quotation->lines->whereIn('id', array_map('intval', $request->lines))->values();
+        }
 
         if ($lines->isEmpty()) {
             throw ValidationException::withMessages(['lines' => 'Tick at least one item to send.']);
@@ -142,7 +173,8 @@ class RateCardController extends Controller
         $rateRequest = DB::transaction(function () use ($request, $companyId, $quotation, $lines, $minutes, $vendorRows) {
             $rateRequest = RateRequest::create([
                 'company_id'   => $companyId,
-                'quotation_id' => $quotation->id,
+                'quotation_id' => $quotation?->id,
+                'title'        => $quotation ? null : trim($request->title),
                 'deadline_at'  => now()->addMinutes($minutes),
                 'note'         => trim((string) $request->note) ?: null,
                 'created_by'   => session('user_id'),
@@ -151,7 +183,7 @@ class RateCardController extends Controller
             foreach ($lines as $index => $line) {
                 $rateRequest->lines()->create([
                     'sort'              => $index + 1,
-                    'quotation_line_id' => $line->id,
+                    'quotation_line_id' => $quotation ? $line->id : null,
                     'item_id'           => $line->item_id,
                     'name'              => $line->name,
                     'unit_name'         => $line->unit_name,
@@ -203,6 +235,14 @@ class RateCardController extends Controller
             return $this->addVendors($request, $rateRequest);
         }
 
+        if ($request->action == 'fix') {
+            return $this->fixFinals($request, $rateRequest);
+        }
+
+        if ($request->action == 'purchase_order') {
+            return $this->purchaseOrder($request, $rateRequest);
+        }
+
         if ($request->action == 'close') {
             $rateRequest->update(['deadline_at' => now()]);
 
@@ -231,7 +271,88 @@ class RateCardController extends Controller
         $rateRequest = $this->find($id);
         $rateRequest->delete();
 
-        return redirect()->route('rate-cards.index')->with('success', 'Rate request of quotation ' . ($rateRequest->quotation?->docNo() ?? '') . ' deleted.');
+        return redirect()->route('rate-cards.index')->with('success', 'Rate request ' . $rateRequest->label() . ' deleted.');
+    }
+
+    /**
+     * Fix the Final Rate of each line: final[line id] = the vendor picked from L1 / L2 / L3 ..., or '' for
+     * none (the lowest, L1, is used). Only a vendor that gave the line a rate (more than 0) can be picked.
+     * remark[line id]: our own remark on it (not shown to vendors).
+     */
+    private function fixFinals(Request $request, RateRequest $rateRequest)
+    {
+        $request->validate([
+            'remark'   => 'nullable|array',
+            'remark.*' => 'nullable|string|max:255',
+        ], [
+            'remark.*.max' => 'A remark can be at most 255 characters.',
+        ]);
+
+        $levels = $rateRequest->levels();
+        $picked = (array) $request->input('final', []);
+        $remarks = (array) $request->input('remark', []);
+
+        DB::transaction(function () use ($rateRequest, $levels, $picked, $remarks) {
+            foreach ($rateRequest->lines as $line) {
+                $vendorId = (int) ($picked[$line->id] ?? 0);
+
+                if ($vendorId && !$levels[$line->id]->contains('rate_request_vendor_id', $vendorId)) {
+                    throw ValidationException::withMessages(['final' => $line->name . ': pick a vendor that gave it a rate.']);
+                }
+
+                $remark = trim((string) ($remarks[$line->id] ?? ''));
+
+                $line->update(['final_vendor_id' => $vendorId ?: null, 'final_remark' => $remark !== '' ? $remark : null]);
+            }
+        });
+
+        return redirect()->route('rate-cards.show', $rateRequest->id)
+            ->with('success', 'Final Rates saved. Final Total ' . '₹' . number_format($rateRequest->fresh('lines.rates.vendor')->finalTotal(), 2) . '.');
+    }
+
+    /**
+     * Purchase Order for one vendor (vendor = rate_request_vendors.id): the Add Purchase Order page opens
+     * filled from its quote (PurchaseOrderController::create, ?rate_quote=). It needs the vendor as a ledger,
+     * and one PO per vendor.
+     */
+    private function purchaseOrder(Request $request, RateRequest $rateRequest)
+    {
+        $vendor = $rateRequest->vendors->firstWhere('id', (int) $request->vendor);
+
+        abort_unless($vendor, 404);
+
+        if (!$vendor->ledger_id) {
+            return back()->with('error', $vendor->name . ' is not in the system. Add it as a ledger under Sundry Creditors first, then send it the RFQ again from "Send to more vendors" (or make the PO by hand).');
+        }
+
+        if ($vendor->purchaseOrder) {
+            return redirect()->route('purchase-orders.index')
+                ->with('error', $vendor->name . ' already has Purchase Order ' . $vendor->purchaseOrder->docNo() . ' from this RFQ.');
+        }
+
+        return redirect()->route('purchase-orders.create', ['rate_quote' => $vendor->id]);
+    }
+
+    /**
+     * The items typed in on an RFQ without a quotation, as lines (objects with item_id, name,
+     * unit_name, qty). An item whose name is in the Item master (any case) is linked to it.
+     */
+    private function typedLines(array $typed, $companyId)
+    {
+        $items = Item::where('company_id', $companyId)->get(['id', 'name'])
+            ->keyBy(fn ($item) => strtolower(trim($item->name)));
+
+        return collect($typed)->values()->map(function ($row) use ($items) {
+            $name = trim((string) ($row['name'] ?? ''));
+
+            return (object) [
+                'id'        => null,
+                'item_id'   => $items->get(strtolower($name))?->id,
+                'name'      => $name,
+                'unit_name' => trim((string) ($row['unit'] ?? '')),
+                'qty'       => round((float) $row['qty'], 3),
+            ];
+        });
     }
 
     // More vendors on a request already sent: not one already on it (by name), and only while it is open
@@ -312,7 +433,7 @@ class RateCardController extends Controller
     private function find($id)
     {
         return RateRequest::where('company_id', session('company_id'))
-            ->with('quotation.client', 'creator', 'lines.rates.vendor', 'vendors.rates')
+            ->with('quotation.client', 'creator', 'lines.rates.vendor', 'vendors.rates', 'vendors.purchaseOrder')
             ->findOrFail($id);
     }
 

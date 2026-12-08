@@ -54,7 +54,7 @@
           ['label' => 'Commercial Vouchers', 'icon' => 'file-text', 'children' => [
               ['label' => 'Purchase Order', 'icon' => 'file-text',   'url' => route('purchase-orders.index'), 'add' => route('purchase-orders.create')],
               ['label' => 'Work Order',     'icon' => 'wrench',      'url' => route('work-orders.index'), 'add' => route('work-orders.create')],
-              ['label' => 'Rate Card',      'icon' => 'credit-card', 'url' => route('rate-cards.index'), 'add' => route('rate-cards.create')],
+              ['label' => 'RFQ',      'icon' => 'credit-card', 'url' => route('rate-cards.index'), 'add' => route('rate-cards.create')],
               ['label' => 'Quotation',      'icon' => 'scroll-text', 'url' => route('quotations.index'), 'add' => route('quotations.create')],
               ['label' => 'Sales Order',    'icon' => 'file-spreadsheet', 'url' => route('sales-orders.index'), 'add' => route('sales-orders.create')],
           ]],
