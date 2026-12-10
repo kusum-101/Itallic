@@ -22,6 +22,7 @@ class Quotation extends CommercialDocument
     protected $casts = [
         'quotation_date'  => 'date',
         'completion_date' => 'date',
+        'rfq_declined_at' => 'datetime',
     ];
 
     // The Sales Order made from this quotation (if any)

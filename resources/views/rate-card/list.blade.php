@@ -49,6 +49,7 @@
       <option value="open" @selected(request('status') == 'open')>Open (vendors can fill)</option>
       <option value="closed" @selected(request('status') == 'closed')>Closed</option>
       <option value="not_sent" @selected(request('status') == 'not_sent')>Not sent yet</option>
+      <option value="declined" @selected(request('status') == 'declined')>Declined (no RFQ needed)</option>
     </select>
 
     <div class="filter-buttons">
@@ -66,7 +67,7 @@
     </div>
   </form>
 
-  <!-- Quotations not sent for rates yet (not rejected / cancelled) -->
+  <!-- Quotations not sent for rates yet (not rejected / cancelled / declined for RFQ) -->
   @if($notSent->isNotEmpty() || request('status') == 'not_sent')
   <h2 class="mt-4 flex items-center gap-2 text-base font-semibold text-foreground">
     Not sent for rates yet
@@ -100,9 +101,18 @@
           <td class="whitespace-nowrap px-4 py-3 text-end text-foreground">₹{{ number_format($quotation->total_amount, 2) }}</td>
           <td class="px-4 py-3 text-end">
             @if($canAdd)
-              <a href="{{ route('rate-cards.create', ['quotation' => $quotation->id]) }}" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
-                <i data-lucide="send" class="size-4"></i> Send RFQ
-              </a>
+              <div class="inline-flex items-center gap-2">
+                <a href="{{ route('rate-cards.create', ['quotation' => $quotation->id]) }}" class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
+                  <i data-lucide="send" class="size-4"></i> Send RFQ
+                </a>
+                <form action="{{ route('rate-cards.decline', $quotation->id) }}" method="POST" class="inline"
+                  onsubmit="return confirm('Decline RFQ for {{ $quotation->docNo() }}? It will move to Declined for RFQ at the bottom (Undo there).')">
+                  @csrf
+                  <button type="submit" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input px-3 text-sm font-medium text-destructive-text transition-colors hover:bg-accent">
+                    <i data-lucide="x" class="size-4"></i> Decline
+                  </button>
+                </form>
+              </div>
             @else
               <span class="status-badge not-verified">Not sent</span>
             @endif
@@ -119,7 +129,7 @@
   @endif
 
   <!-- Rate requests table (hidden when only "Not sent yet" is asked for) -->
-  @if(request('status') != 'not_sent')
+  @if(!in_array(request('status'), ['not_sent', 'declined']))
   <h2 class="mt-6 flex items-center gap-2 text-base font-semibold text-foreground">
     Sent for rates
     <span class="status-badge verified">{{ $rateRequests->total() }}</span>
@@ -218,6 +228,61 @@
       </div>
     </div>
     @endif
+  </div>
+  @endif
+
+  <!-- Quotations declined for RFQ (no rates needed), at the bottom; Undo puts one back in "Not sent for rates yet" -->
+  @if($declinedQuotations->isNotEmpty() || request('status') == 'declined')
+  <h2 class="mt-6 flex items-center gap-2 text-base font-semibold text-foreground">
+    Declined for RFQ
+    <span class="status-badge not-verified">{{ $declinedQuotations->count() }}</span>
+  </h2>
+  <div class="list-table mt-2 overflow-x-auto">
+    <table class="chart-table w-full text-sm">
+      <thead class="border-b border-border bg-muted/40 text-xs uppercase text-muted-foreground">
+        <tr>
+          <th class="px-4 py-3 text-start font-semibold">S.No.</th>
+          <th class="px-4 py-3 text-start font-semibold">Quotation / Title</th>
+          <th class="px-4 py-3 text-start font-semibold">Date</th>
+          <th class="px-4 py-3 text-start font-semibold">Client</th>
+          <th class="px-4 py-3 text-start font-semibold">Declined On</th>
+          <th class="px-4 py-3 text-end font-semibold">Items</th>
+          <th class="px-4 py-3 text-end font-semibold">Amount</th>
+          <th class="px-4 py-3 text-end font-semibold">RFQ</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-border">
+        @forelse($declinedQuotations as $quotation)
+        <tr>
+          <td class="px-4 py-3 text-muted-foreground">{{ $loop->iteration }}</td>
+          <td class="whitespace-nowrap px-4 py-3 font-medium text-foreground">
+            <a href="{{ route('quotations.show', $quotation->id) }}" class="hover:underline">{{ $quotation->docNo() }}</a>
+          </td>
+          <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $quotation->quotation_date?->format('d-m-Y') }}</td>
+          <td class="px-4 py-3 text-foreground">{{ $quotation->client?->name ?? '-' }}</td>
+          <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ $quotation->rfq_declined_at?->format('d-m-Y h:i A') }}</td>
+          <td class="px-4 py-3 text-end text-foreground">{{ $quotation->lines_count }}</td>
+          <td class="whitespace-nowrap px-4 py-3 text-end text-foreground">₹{{ number_format($quotation->total_amount, 2) }}</td>
+          <td class="px-4 py-3 text-end">
+            @if($canAdd)
+              <form action="{{ route('rate-cards.undecline', $quotation->id) }}" method="POST" class="inline">
+                @csrf
+                <button type="submit" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">
+                  <i data-lucide="undo-2" class="size-4"></i> Undo
+                </button>
+              </form>
+            @else
+              <span class="status-badge not-verified">Declined</span>
+            @endif
+          </td>
+        </tr>
+        @empty
+        <tr>
+          <td colspan="8" class="px-4 py-8 text-center text-muted-foreground">No quotation declined for RFQ.</td>
+        </tr>
+        @endforelse
+      </tbody>
+    </table>
   </div>
   @endif
 

@@ -40,9 +40,12 @@ class RateCardController extends Controller
             return redirect()->route('login');
         }
 
-        // Quotations not sent for rates yet (not rejected / cancelled), so it shows whose are left.
-        // Filter "Not sent yet" shows only these; "Open" / "Closed" only the rate requests.
-        $notSent = $request->status && $request->status != 'not_sent' ? collect() : Quotation::where('company_id', session('company_id'))
+        // Quotations not sent for rates yet (not rejected / cancelled / declined for RFQ), so it shows whose are left,
+        // and at the bottom the ones declined for RFQ (with Undo).
+        // Filter "Not sent yet" / "Declined" shows only that table; "Open" / "Closed" only the rate requests.
+        $quotationsOnly = in_array($request->status, ['not_sent', 'declined']);
+
+        $pendingQuotations = fn () => Quotation::where('company_id', session('company_id'))
             ->whereDoesntHave('rateRequests')
             ->whereNotIn('status', SalesOrderController::CLOSED_QUOTATION)
             ->with('client')
@@ -50,11 +53,18 @@ class RateCardController extends Controller
             ->when($request->search, fn ($query, $search) => $query->where(fn ($query) => $query
                 ->where('quotation_no', 'like', "%{$search}%")
                 ->orWhereHas('client', fn ($query) => $query->where('name', 'like', "%{$search}%"))))
-            ->latest('id')
-            ->get();
+            ->latest('id');
+
+        $notSent = in_array($request->status, ['', 'not_sent'])
+            ? $pendingQuotations()->whereNull('rfq_declined_at')->get()
+            : collect();
+
+        $declinedQuotations = in_array($request->status, ['', 'declined'])
+            ? $pendingQuotations()->whereNotNull('rfq_declined_at')->get()
+            : collect();
 
         $rateRequests = RateRequest::where('company_id', session('company_id'))
-            ->when($request->status == 'not_sent', fn ($query) => $query->whereRaw('0 = 1'))
+            ->when($quotationsOnly, fn ($query) => $query->whereRaw('0 = 1'))
             ->with('quotation.client', 'lines.rates.vendor')
             ->withCount(['vendors', 'vendors as replied_count' => fn ($query) => $query->whereNotNull('submitted_at')])
             ->when($request->search, function ($query, $search) {
@@ -71,7 +81,25 @@ class RateCardController extends Controller
             ->paginate(self::PER_PAGE)
             ->withQueryString();
 
-        return view('rate-card.list', compact('user', 'rateRequests', 'notSent'));
+        return view('rate-card.list', compact('user', 'rateRequests', 'notSent', 'declinedQuotations'));
+    }
+
+    // Decline: the quotation needs no RFQ, so it moves from "Not sent for rates yet" to "Declined for RFQ" at the bottom
+    public function decline($quotation)
+    {
+        $quotation = Quotation::where('company_id', session('company_id'))->findOrFail($quotation);
+        $quotation->update(['rfq_declined_at' => now()]);
+
+        return redirect()->route('rate-cards.index')->with('success', 'Quotation ' . $quotation->docNo() . ' declined for RFQ.');
+    }
+
+    // Undo a decline: the quotation is back in "Not sent for rates yet"
+    public function undecline($quotation)
+    {
+        $quotation = Quotation::where('company_id', session('company_id'))->findOrFail($quotation);
+        $quotation->update(['rfq_declined_at' => null]);
+
+        return redirect()->route('rate-cards.index')->with('success', 'Quotation ' . $quotation->docNo() . ' is back in "Not sent for rates yet".');
     }
 
     // Send for rates: pick a quotation (?quotation=id), its lines, the vendors and the deadline

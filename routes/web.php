@@ -194,6 +194,9 @@ foreach (array_keys(StockVoucherController::TYPES) as $type) {
 
 // RFQ: a quotation's lines sent to vendors for rates; per line L1 = lowest and the Offer Price (RateCardController)
 // rate-cards.index, .create (?quotation={id}), .store, .show (comparison), .update (deadline), .destroy
+// .decline / .undecline: a quotation needs no RFQ (taken off "Not sent for rates yet"), or is brought back
+Route::post('/rate-cards/quotation/{quotation}/decline', [RateCardController::class, 'decline'])->whereNumber('quotation')->name('rate-cards.decline');
+Route::post('/rate-cards/quotation/{quotation}/undecline', [RateCardController::class, 'undecline'])->whereNumber('quotation')->name('rate-cards.undecline');
 Route::resource('rate-cards', RateCardController::class)->except('edit')->parameters(['rate-cards' => 'id']);
 // Old link (the item-wise RFQ before): the list
 Route::redirect('/rate-card', '/rate-cards')->name('rate-card');
