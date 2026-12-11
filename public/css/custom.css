@@ -443,6 +443,22 @@ summary.head-year {
   list-style: none;
 }
 
+/* The year stays on one line ("2026-27"), and its menu does not get squeezed by the icons */
+.head-menu:has(> summary.head-year) {
+  flex-shrink: 0;
+}
+
+summary.head-year {
+  white-space: nowrap;
+}
+
+/* Phones: no keyboard, so no Keyboard Shortcuts button; it gives the year and icons room */
+@media (max-width: 639px) {
+  .head-icon[data-shortcuts-open] {
+    display: none;
+  }
+}
+
 summary.head-year::-webkit-details-marker {
   display: none;
 }
@@ -1906,6 +1922,18 @@ div:has(> .page-back) + p {
   .filter-bar > select,
   .filter-date {
     flex-basis: 100%;
+  }
+
+  /* The buttons get a row of their own and wrap inside it, so none of them
+     sticks out of the card; each button grows to fill its line */
+  .filter-buttons {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .filter-buttons > * {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }
 

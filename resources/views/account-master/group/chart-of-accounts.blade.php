@@ -252,7 +252,6 @@
 
     search.addEventListener('input', render);
     showLedgers.addEventListener('change', render);
-
     render();
   })();
 </script>

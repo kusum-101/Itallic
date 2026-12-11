@@ -465,9 +465,11 @@
 
       sides.forEach(function(side) {
         var id = bar[side].ledger.value;
-        var amount = round(parseFloat(bar[side].amount.value) || 0);
+        var typed = bar[side].amount.value.trim();
+        var amount = round(parseFloat(typed) || 0);
 
-        if (id && amount > 0) {
+        // A picked ledger with an amount typed in is added, 0 too; an empty box still asks for it
+        if (id && typed !== "" && amount >= 0) {
           row[side] = { id: id, name: ledgerName(side, id), amount: amount };
         } else if (id && !problem) {
           problem = "Enter the " + names[side] + " amount.";
@@ -691,7 +693,7 @@
     start.forEach(function(entry) {
       var side = entry.side === "Dr" ? "dr" : "cr";
       var amount = round(parseFloat(entry.amount) || 0);
-      if (!entry.ledger_id || !amount) return;
+      if (!entry.ledger_id || amount < 0) return;
       var row = {};
       row[side] = { id: String(entry.ledger_id), name: ledgerName(side, entry.ledger_id), amount: amount };
       rows.push(row);

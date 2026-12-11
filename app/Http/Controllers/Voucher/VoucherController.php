@@ -835,12 +835,12 @@ class VoucherController extends Controller
             'entries'             => 'required|array|min:2|max:100',
             'entries.*.ledger_id' => 'required|integer',
             'entries.*.side'      => ['required', Rule::in(['Dr', 'Cr'])],
-            'entries.*.amount'    => 'required|numeric|min:0.01|max:9999999999999.99',
+            'entries.*.amount'    => 'required|numeric|min:0|max:9999999999999.99',
         ], [
             'entries.required'   => 'Add the Debit / Credit rows.',
             'entries.min'        => 'Add at least one Debit and one Credit row.',
             'entries.max'        => 'A voucher can have up to 100 rows.',
-            'entries.*.*'        => 'Every row needs a ledger, Dr / Cr and an amount above 0.',
+            'entries.*.*'        => 'Every row needs a ledger, Dr / Cr and an amount (0 or more).',
         ]);
 
         $sideIds = [

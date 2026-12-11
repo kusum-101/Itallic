@@ -545,10 +545,10 @@ class IncomingPurchaseController extends Controller
             'entries'             => 'array|min:2|max:100',
             'entries.*.ledger_id' => 'required|string|max:20',
             'entries.*.side'      => ['required', Rule::in(['Dr', 'Cr'])],
-            'entries.*.amount'    => 'required|numeric|min:0.01|max:9999999999999.99',
+            'entries.*.amount'    => 'required|numeric|min:0|max:9999999999999.99',
         ], [
             'entries.*' => 'Add at least one Debit and one Credit row.',
-            'entries.*.*' => 'Every row needs a ledger, Dr / Cr and an amount above 0.',
+            'entries.*.*' => 'Every row needs a ledger, Dr / Cr and an amount (0 or more).',
         ]);
 
         // Each side only its own groups' ledgers, the same as the form's Debit (left) / Credit (right) lists
