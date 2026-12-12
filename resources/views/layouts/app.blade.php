@@ -527,6 +527,76 @@
   </script>
   @endif
 
+  <!-- narration-box (a register's Items / Narration cell, public/css/custom.css): the mouse wheel over it
+       scrolls the page, not the box, so scrolling down the list never gets stuck in a row. A click on the
+       box lets the wheel scroll inside it, until a click somewhere else. -->
+  <script>
+    (function () {
+      var active = null;
+
+      document.addEventListener('click', function (e) {
+        var box = e.target.closest ? e.target.closest('.narration-box') : null;
+        if (active && active !== box) active.classList.remove('is-active');
+        active = box;
+        if (box) box.classList.add('is-active');
+      });
+
+      // The nearest parent that scrolls up / down, else the page itself
+      function scroller(el) {
+        for (var p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+          var y = getComputedStyle(p).overflowY;
+          if ((y === 'auto' || y === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+        }
+        return document.scrollingElement || document.documentElement;
+      }
+
+      document.addEventListener('wheel', function (e) {
+        var box = e.target.closest ? e.target.closest('.narration-box') : null;
+        if (!box || box.classList.contains('is-active') || e.ctrlKey || e.shiftKey || !e.deltaY) return;
+        e.preventDefault();
+        var step = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? window.innerHeight : 1);
+        scroller(box).scrollBy(0, e.deltaY * step);
+      }, { passive: false });
+    })();
+  </script>
+
+  <!-- A list's header row (S.No., No, Date, ... of a .chart-table) stays just under the app header while
+       the page scrolls, so the columns are known on any row. position: sticky cannot do it here: the table
+       sits in an overflow-x-auto box (for side scroll on small screens), so the cells are moved instead. -->
+  <script>
+    (function () {
+      var queued = false;
+
+      function place() {
+        queued = false;
+        var header = document.querySelector('.app-header');
+        var top = header && header.offsetParent ? header.getBoundingClientRect().bottom : 0;
+
+        document.querySelectorAll('.chart-table > thead').forEach(function (head) {
+          var table = head.parentElement;
+          var cells = head.querySelectorAll('th');
+          var rect = table.getBoundingClientRect();
+          var shift = Math.min(Math.max(top - rect.top, 0), Math.max(rect.height - head.offsetHeight, 0));
+          var value = shift ? 'translateY(' + shift + 'px)' : '';
+          cells.forEach(function (th) { th.style.transform = value; });
+          head.classList.toggle('is-stuck', shift > 0);
+        });
+      }
+
+      function queue() {
+        if (!queued) { queued = true; requestAnimationFrame(place); }
+      }
+
+      window.addEventListener('scroll', queue, { passive: true, capture: true });
+      window.addEventListener('resize', queue);
+      document.addEventListener('DOMContentLoaded', queue);
+      window.addEventListener('beforeprint', function () {
+        document.querySelectorAll('.chart-table > thead th').forEach(function (th) { th.style.transform = ''; });
+      });
+      queue();
+    })();
+  </script>
+
   @stack('scripts')
 </body>
 

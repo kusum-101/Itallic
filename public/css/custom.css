@@ -59,6 +59,12 @@
   white-space: pre-line;
 }
 
+/* Clicked: the mouse wheel now scrolls inside the box (script in layouts/app.blade.php) */
+.narration-box.is-active {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
 /* ===== Status badge =====
    <span class="status-badge verified">      -> green pill
    <span class="status-badge not-verified">  -> red pill
@@ -343,9 +349,13 @@ a.head-company:hover {
    Tinted header row, thin lines between rows, and the arrow that
    opens a group's sub-groups (points right when closed, down when open). */
 .chart-table th {
+  /* The tint over the card colour: solid, so rows do not show through while the
+     header row stays at the top on scroll (script in layouts/app.blade.php) */
+  position: relative;
+  z-index: 2;
   padding: 0.6rem 0.75rem;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in oklch, var(--primary) 7%, transparent);
+  background: linear-gradient(color-mix(in oklch, var(--primary) 7%, transparent), color-mix(in oklch, var(--primary) 7%, transparent)) var(--card);
   text-align: left;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -361,6 +371,11 @@ a.head-company:hover {
 /* Headings stay in normal letters, not CAPITALS */
 .chart-table thead {
   text-transform: none;
+}
+
+/* Header row held at the top while the list scrolls: a thin shadow under it */
+.chart-table thead.is-stuck th {
+  box-shadow: 0 2px 4px -2px color-mix(in oklch, var(--foreground) 25%, transparent);
 }
 
 .chart-table tbody tr:hover {
