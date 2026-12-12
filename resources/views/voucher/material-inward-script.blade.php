@@ -23,7 +23,7 @@
   var dataTag = document.getElementById("material-inward-data");
   var pickable = dataTag ? JSON.parse(dataTag.textContent || "[]") : [];
   var list = box.querySelector("[data-inward-lines]");
-  var from = box.dataset.from || "Cash / a Wallet";
+  var from = box.dataset.from || "Cash / a Wallet / a Bank";
   // Purchase (data-same-party): the list shows only the Material Inwards of the supplier picked on Credit
   var sameParty = box.hasAttribute("data-same-party");
   var countText = box.querySelector("[data-inward-count]");

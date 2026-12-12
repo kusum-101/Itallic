@@ -37,7 +37,7 @@ class StockVoucherController extends Controller
      * /type-register, ...) are made from this list in routes/web.php.
      */
     public const TYPES = [
-        'material-inward'  => ['label' => 'Material Inward', 'prefix' => 'MIN', 'party' => ['Sundry Creditors', 'Cash-in-Hand'], 'direction' => 'in'],
+        'material-inward'  => ['label' => 'Material Inward', 'prefix' => 'MIN', 'party' => ['Sundry Creditors', 'Cash-in-Hand', 'Bank Accounts'], 'direction' => 'in'],
         // Form: stock-voucher/material-outward (can be made against a Sales Order)
         'material-outward' => ['label' => 'Material Outward', 'prefix' => 'MOUT', 'party' => ['Sundry Debtors'], 'direction' => 'out'],
         // Form: stock-voucher/godown-transfer. Each form row is saved as two rows (transferRows):

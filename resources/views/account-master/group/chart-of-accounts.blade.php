@@ -44,7 +44,7 @@
         </label>
         
         <button type="button" data-expand-all class="h-9 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">Expand all</button>
-        <button type="button" data-collapse-all class="h-9 rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">Collapse all</button>
+        <button type="button" data-collapse-all class="h-9  rounded-lg border border-input px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent">Collapse all</button>
 
         
       </div>
@@ -72,7 +72,7 @@
               <td class="text-end font-semibold tabular-nums">{{ $cr($section['total']) }}</td>
               <td></td>
             </tr>
-
+            
             @foreach ($section['rows'] as $row)
               @if ($row['kind'] == 'group')
                 @php $group = $row['group']; @endphp
@@ -233,6 +233,7 @@
       closed[id] = !closed[id];
       render();
     });
+    
 
     document.querySelector('[data-expand-all]').addEventListener('click', function () {
       search.value = '';

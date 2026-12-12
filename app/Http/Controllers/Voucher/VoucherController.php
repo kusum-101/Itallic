@@ -38,7 +38,7 @@ class VoucherController extends Controller
      *   tax    -> (optional) the side (or sides, e.g. ['dr', 'cr']) whose dropdown also lists the Duties & Taxes ledgers
      *             (Sales: GST rows on Cr; Purchase: input GST rows on Dr and TDS rows on Cr)
      *   inward -> (optional) ['side' => 'Cr', 'groups' => [...]]: a row on that side with a ledger of those groups
-     *             (Payment: paid from Cash or a Wallet, both under Cash-in-Hand) means material may have been bought
+     *             (Payment: paid from Cash or a Wallet under Cash-in-Hand, or a Bank under Bank Accounts) means material may have been bought
      *             with it. The form then asks for its Material Inward: pick one of those ledgers' Material Inwards
      *             not paid yet, or type its items there and one is made. See inwardView() / inwardData()
      *             'from'       -> how the box names those ledgers ("Cash / a Wallet", "the Supplier")
@@ -56,7 +56,7 @@ class VoucherController extends Controller
         'sales'    => ['label' => 'Sales',    'prefix' => 'Sl',  'dr' => ['Sundry Debtors'], 'cr' => ['Sales Accounts'], 'party' => 'dr', 'party_label' => 'Customer', 'tax' => 'cr'],
         'purchase' => ['label' => 'Purchase', 'prefix' => 'Pur', 'dr' => ['Purchase Accounts'], 'cr' => ['Sundry Creditors'], 'party' => 'cr', 'party_label' => 'Supplier', 'tax' => ['dr', 'cr'], 'inward' => ['side' => 'Cr', 'groups' => ['Sundry Creditors'], 'from' => 'the Supplier', 'same_party' => true, 'add' => false]],
         'receipt'  => ['label' => 'Receipt',  'prefix' => 'Rct', 'dr' => ['Bank Accounts', 'Cash-in-Hand'], 'cr' => ['Sundry Debtors', 'Loans (Liability)']],
-        'payment'  => ['label' => 'Payment',  'prefix' => 'Pmt', 'dr' => ['Purchase Accounts', 'Sundry Creditors', 'Direct Expenses', 'Indirect Expenses'], 'cr' => ['Bank Accounts', 'Cash-in-Hand'], 'inward' => ['side' => 'Cr', 'groups' => ['Cash-in-Hand'], 'from' => 'Cash / a Wallet']],
+        'payment'  => ['label' => 'Payment',  'prefix' => 'Pmt', 'dr' => ['Purchase Accounts', 'Sundry Creditors', 'Direct Expenses', 'Indirect Expenses'], 'cr' => ['Bank Accounts', 'Cash-in-Hand'], 'inward' => ['side' => 'Cr', 'groups' => ['Cash-in-Hand', 'Bank Accounts'], 'from' => 'Cash / a Wallet / a Bank']],
         'contra'   => ['label' => 'Contra',   'prefix' => 'Ctr', 'dr' => ['Bank Accounts', 'Cash-in-Hand'], 'cr' => ['Bank Accounts', 'Cash-in-Hand']],
     ];
 
@@ -270,7 +270,7 @@ class VoucherController extends Controller
      *   existing -> material_inward_no: a Material Inward of Cash / a Wallet that no other voucher has paid (findInward)
      *   new      -> the material typed on the form (StockVoucherController::inwardFromVoucher), made on save
      * Returns ['id' => linked id or null, 'new' => the Material Inward to make or null].
-     * No such row (e.g. paid from the bank): the voucher is linked to none.
+     * No such row: the voucher is linked to none.
      */
     private function inwardData(Request $request, $type, $companyId, ?Voucher $entry)
     {
